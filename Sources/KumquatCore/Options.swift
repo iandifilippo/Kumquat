@@ -50,8 +50,8 @@ public struct OutputPlanner: Sendable {
     public var location: OutputLocation
     /// Words appended to file names for tools, e.g. "Compressed" → "Photo Compressed.jpg".
     public var suffix: @Sendable (ToolID) -> String
-    /// Names handed out during the current run, so files converted side by side never share one.
-    var reservations = NameReservations()
+    /// Where the current file's results wait until they are finished.
+    var staging = OutputStaging()
 
     public init(location: OutputLocation = .nextToOriginal, suffix: @escaping @Sendable (ToolID) -> String = OutputPlanner.englishSuffix) {
         self.location = location
@@ -69,17 +69,17 @@ public struct OutputPlanner: Sendable {
         return dir
     }
 
-    /// A free URL like "Photo.jpg", "Photo 2.jpg", ...
-    public func url(for source: URL, baseName: String? = nil, tool: ToolID? = nil, extra: String? = nil, ext: String) throws -> URL {
+    /// Where to write a result; once finished it becomes "Photo.jpg", or "Photo 2.jpg" if that is taken.
+    func url(for source: URL, baseName: String? = nil, tool: ToolID? = nil, extra: String? = nil, ext: String) throws -> URL {
         var name = baseName ?? Self.stem(source)
         if let tool { name += " " + suffix(tool) }
         if let extra { name += " " + extra }
-        return reservations.claim(try directory(for: source).appendingPathComponent(name, isDirectory: false).appendingPathExtension(ext))
+        return try staging.work(for: try directory(for: source).appendingPathComponent(name, isDirectory: false).appendingPathExtension(ext))
     }
 
-    /// A free folder URL like "Photos", "Photos 2", ...
-    public func folder(for source: URL, name: String) throws -> URL {
-        reservations.claim(try directory(for: source).appendingPathComponent(name, isDirectory: true))
+    /// The same for a folder like "Photos"; it doesn't exist yet.
+    func folder(for source: URL, name: String) throws -> URL {
+        try staging.work(for: try directory(for: source).appendingPathComponent(name, isDirectory: true))
     }
 
     /// The file's name without extension; archives lose all of theirs ("a.tar.gz" → "a"), folders keep their name.
@@ -217,36 +217,51 @@ public enum KumquatError: LocalizedError {
     }
 }
 
-/// Hands out free file names and remembers them, because a file being written may not exist on disk yet.
-/// Each file in a batch gets a `child` that also records its own names, so a failure can be cleaned up.
-final class NameReservations: @unchecked Sendable {
+/// Everything is written into a hidden folder beside its destination; what is finished then moves to the first free
+/// name, which can't replace anything, not even a file that appeared in the meantime. Only that folder is ever deleted.
+final class OutputStaging: @unchecked Sendable {
     private let lock = NSLock()
-    private var taken: Set<String> = []
-    private let parent: NameReservations?
-    private(set) var claimed: [URL] = []
+    private var finals: [String: URL] = [:]
+    private var folder: URL?
 
-    init(parent: NameReservations? = nil) { self.parent = parent }
-
-    func child() -> NameReservations { NameReservations(parent: self) }
-
-    func claim(_ url: URL) -> URL {
-        let free = (parent ?? self).pick(url)
-        lock.lock(); claimed.append(free); lock.unlock()
-        return free
-    }
-
-    private func pick(_ url: URL) -> URL {
+    /// Where to write a result until it is finished.
+    func work(for final: URL) throws -> URL {
         lock.lock(); defer { lock.unlock() }
-        // Case-insensitive, like the default Mac file system.
-        let free = OutputPlanner.unique(url) { taken.contains($0.path.lowercased()) || FileManager.default.fileExists(atPath: $0.path) }
-        taken.insert(free.path.lowercased())
-        return free
+        let staging: URL
+        if let folder { staging = folder } else {
+            staging = final.deletingLastPathComponent().appendingPathComponent(".kq-" + UUID().uuidString.prefix(8), isDirectory: true)
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            folder = staging
+        }
+        let work = OutputPlanner.unique(staging.appendingPathComponent(final.lastPathComponent, isDirectory: final.hasDirectoryPath)) { finals[$0.path] != nil }
+        finals[work.path] = final
+        return work
     }
 
-    /// Deletes half-written results. Every claimed name was free, so nothing of the user's is touched.
-    func discard() {
-        lock.lock(); let urls = claimed; claimed = []; lock.unlock()
-        for url in urls { try? FileManager.default.removeItem(at: url) }
+    /// Moves a finished result to its place and says where that is.
+    func commit(_ work: URL) throws -> URL {
+        lock.lock(); let final = finals[work.path]; lock.unlock()
+        guard let final else { throw KumquatError.writeFailed(work) }
+        var refused: Set<String> = []
+        while true {
+            let place = OutputPlanner.unique(final) { refused.contains($0.path) || FileManager.default.fileExists(atPath: $0.path) }
+            // Unlike a plain rename, this fails when the name was taken a moment ago.
+            if renamex_np(work.path, place.path, UInt32(RENAME_EXCL)) == 0 { return place }
+            switch errno {
+            case EEXIST, ENOTEMPTY: refused.insert(place.path)
+            case ENOTSUP, EINVAL:
+                // Some network drives can't do that; this checks first and then moves.
+                try FileManager.default.moveItem(at: work, to: place)
+                return place
+            default: throw KumquatError.writeFailed(place)
+            }
+        }
+    }
+
+    func cleanUp() {
+        lock.lock(); defer { lock.unlock() }
+        if let folder { try? FileManager.default.removeItem(at: folder) }
+        folder = nil
     }
 }
 

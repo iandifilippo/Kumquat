@@ -209,6 +209,25 @@ final class BatchAndToolsTests: XCTestCase {
         XCTAssertEqual(try pictures.map { try Images.load($0).image.width }, [100, 200, 300])
     }
 
+    /// A file that appears while Kumquat works must survive, whether the work succeeds or not.
+    func testFilesThatAppearMeanwhileAreSafe() async throws {
+        let staging = OutputStaging()
+        let final = dir.appendingPathComponent("a.pdf")
+        let work = try staging.work(for: final)
+        try "made".write(to: work, atomically: true, encoding: .utf8)
+        try "mine".write(to: final, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try staging.commit(work).lastPathComponent, "a 2.pdf")
+
+        let folder = dir.appendingPathComponent("big", isDirectory: true)
+        try FileManager.default.createDirectory(at: try staging.work(for: folder), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try "mine".write(to: folder.appendingPathComponent("mine.txt"), atomically: true, encoding: .utf8)
+        staging.cleanUp()
+        XCTAssertEqual(try String(contentsOf: final, encoding: .utf8), "mine")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("mine.txt"), encoding: .utf8), "mine")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted(), ["a 2.pdf", "a.pdf", "big"])
+    }
+
     func testLockedPDFs() async throws {
         let source = try pdf("doc.pdf", pages: 2)
         let locked = try await Engine().run(.tool(.protect), on: [source], parameters: .password("secret")).outputs[0]

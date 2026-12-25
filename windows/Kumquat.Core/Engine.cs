@@ -10,7 +10,6 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
     public async Task<ActionOutcome> Run(KQAction action, IReadOnlyList<string> files, ToolParameters? parameters = null, Action<int, int>? progress = null, CancellationToken cancel = default)
     {
         if (files.Count == 0) throw new KumquatException(Problem.BadData, "No files were given.");
-        using var batch = planner.Fresh();
         try
         {
             // Off the caller's thread: a big folder takes a while to add up.
@@ -18,9 +17,9 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
             var kinds = files.Select(FileKinds.Of).ToHashSet();
             if (IsGroup(action, files))
             {
-                var output = await CleaningUp(batch, p => Group(action, files, kinds, p, cancel));
+                var (made, _) = await Staged(p => Task.FromResult<(List<string>, string?)>(([Group(action, files, kinds, p, cancel)], null)));
                 progress?.Invoke(1, 1);
-                return new([output], input, Size(output), null, []);
+                return new(made, input, Size(made[0]), null, []);
             }
 
             // Video, OCR and PDF pages already use the whole machine, so only light work runs side by side.
@@ -31,7 +30,7 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
             {
                 try
                 {
-                    var (made, detail) = await CleaningUp(batch, p => One(action, files[i], parameters, p, token));
+                    var (made, detail) = await Staged(p => One(action, files[i], parameters, p, token));
                     results[i] = (made, detail, null);
                 }
                 catch (Exception e) when (!token.IsCancellationRequested) { results[i] = (null, null, e); }
@@ -54,35 +53,58 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
         action.Tool is ToolId.merge or ToolId.zip ||
         action.Format == OutputFormat.pdf && files.Count > 1 && options.CombineImagesIntoPdf && files.All(f => FileKinds.Of(f) is FileKind.Image or FileKind.Pdf);
 
-    static async Task<T> CleaningUp<T>(OutputPlanner batch, Func<OutputPlanner, Task<T>> work)
+    /// <summary>Gives the work a planner of its own, then moves what it made into place.</summary>
+    async Task<(List<string>, string?)> Staged(Func<OutputPlanner, Task<(List<string>, string?)>> work)
     {
-        var mine = batch.Child();
-        // Off the caller's thread: most of this is plain computing.
-        try { return await Task.Run(() => work(mine)); }
-        catch { mine.Discard(); throw; }
+        var mine = planner.Child();
+        try
+        {
+            // Off the caller's thread: most of this is plain computing.
+            var (made, detail) = await Task.Run(() => work(mine));
+            var places = new List<string>();
+            foreach (var path in made) places.Add(await mine.Commit(path));
+            return (places, detail);
+        }
+        finally { await mine.CleanUp(); }
     }
 
     static long Size(string path, CancellationToken cancel = default) => File.Exists(path) ? new FileInfo(path).Length
         : Directory.Exists(path) ? Archives.Walk(new DirectoryInfo(path)).OfType<FileInfo>().Sum(f => { cancel.ThrowIfCancellationRequested(); return f.Length; }) : 0;
 
-    static Task<string> Group(KQAction action, IReadOnlyList<string> files, HashSet<FileKind> kinds, OutputPlanner p, CancellationToken cancel)
+    static string Group(KQAction action, IReadOnlyList<string> files, HashSet<FileKind> kinds, OutputPlanner p, CancellationToken cancel)
     {
         if (action.Tool == ToolId.zip)
         {
             var zip = p.File(files[0], "zip", files.Count == 1 ? FileKinds.Stem(files[0]) : p.Suffix(ToolId.zip));
             Archives.Zip(files, zip, cancel);
-            return Task.FromResult(zip);
+            return zip;
         }
         var merged = action.Tool == ToolId.merge || kinds.SetEquals([FileKind.Pdf]);
         var output = p.File(files[0], "pdf", tool: merged ? ToolId.merge : null);
         Pdfs.Merge(files, output, cancel);
-        return Task.FromResult(output);
+        return output;
     }
 
     async Task<(List<string>, string?)> One(KQAction action, string file, ToolParameters? parameters, OutputPlanner p, CancellationToken cancel)
     {
         if (!Path.Exists(file)) throw new KumquatException(Problem.Unreadable, file);
-        return action.Format is { } format ? (await Convert(file, format, p, cancel), null) : await Apply(action.Tool!.Value, file, parameters, p, cancel);
+        if (action.Format is { } format) return (await Convert(file, format, p, cancel), null);
+        var tool = action.Tool!.Value;
+        var count = tool != ToolId.extractText && FileKinds.Of(file) == FileKind.Image ? Images.PageCount(file) : 1;
+        if (count == 1) return await Apply(tool, file, parameters, p, cancel);
+
+        // A scan with several pages: each page by itself, so none gets lost.
+        using var temp = new TempFolder();
+        p.Folder = p.DirectoryFor(file);
+        var made = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var single = temp.File($"{FileKinds.Stem(file)} {i + 1:000}.tif");
+            using (var page = Images.Load(file, i)) Images.Write(page, single, OutputFormat.tiff, 1, true);
+            made.AddRange((await Apply(tool, single, parameters, p, cancel)).Item1);
+        }
+        return (made, null);
     }
 
     async Task<List<string>> Convert(string file, OutputFormat format, OutputPlanner p, CancellationToken cancel)
@@ -161,12 +183,16 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
                 break;
             case ToolId.stripMetadata: Images.StripMetadata(file, output = Out(Images.Own(file).Extension())); break;
             case ToolId.extractText:
-                using (var image = Images.Load(file))
+                var read = new List<string>();
+                for (int i = 0, count = Images.PageCount(file); i < count; i++)
                 {
-                    var text = await Images.Recognize(image);
-                    if (text.Trim().Length == 0) throw new KumquatException(Problem.NoText);
-                    await File.WriteAllTextAsync(output = Out("txt"), text, cancel);
+                    cancel.ThrowIfCancellationRequested();
+                    using var image = Images.Load(file, i);
+                    read.Add(await Images.Recognize(image));
                 }
+                var text = string.Join(Environment.NewLine + Environment.NewLine, read).Trim();
+                if (text.Length == 0) throw new KumquatException(Problem.NoText);
+                await File.WriteAllTextAsync(output = Out("txt"), text, cancel);
                 break;
             case ToolId.extractPDFText: await File.WriteAllTextAsync(output = Out("txt"), await Pdfs.Text(file, cancel), cancel); break;
             case ToolId.compressPDF:
@@ -197,16 +223,11 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
                 break;
             case ToolId.extract:
                 output = p.NewFolder(file, FileKinds.Stem(file));
-                // Unpacked beside its final place, so finishing is an instant rename on the same drive.
-                var work = output + ".kumquat-" + Guid.NewGuid().ToString("N")[..8];
-                try
-                {
-                    await Archives.Extract(file, work, cancel);
-                    // One folder inside? Use it instead of nesting folder/folder.
-                    var items = Directory.GetFileSystemEntries(work);
-                    Directory.Move(items.Length == 1 && Directory.Exists(items[0]) ? items[0] : work, output);
-                }
-                finally { if (Directory.Exists(work)) Directory.Delete(work, true); }
+                var work = output + ".all";
+                await Archives.Extract(file, work, cancel);
+                // One folder inside? Use it instead of nesting folder/folder.
+                var items = Directory.GetFileSystemEntries(work);
+                Directory.Move(items.Length == 1 && Directory.Exists(items[0]) ? items[0] : work, output);
                 break;
             default: throw new KumquatException(Problem.Cancelled);
         }

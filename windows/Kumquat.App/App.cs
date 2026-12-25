@@ -156,10 +156,17 @@ sealed class App : Application
 
     public static void RestartWatchers()
     {
-        foreach (var w in watchers) w.Dispose();
+        var before = watchers.ToList();
         watchers.Clear();
-        foreach (var rule in Settings.Current.WatchRules.Where(r => r.Enabled && Directory.Exists(r.Folder)))
-            watchers.Add(new FolderWatcher(rule, Settings.Current, text => Current.Dispatcher.BeginInvoke(() => Toast.Info(text))));
+        foreach (var rule in Settings.Current.WatchRules.Where(r => r.Enabled))
+        {
+            // Unchanged ones go on, with whatever they are converting.
+            if (before.Find(w => w.Rule == rule) is { } same) { before.Remove(same); watchers.Add(same); continue; }
+            var old = before.Find(w => w.Rule.Folder == rule.Folder);
+            old?.Dispose();
+            watchers.Add(new FolderWatcher(rule, Settings.Current, text => Current.Dispatcher.BeginInvoke(() => Toast.Info(text)), old));
+        }
+        foreach (var w in before) w.Dispose();
     }
 }
 

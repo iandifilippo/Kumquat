@@ -64,26 +64,23 @@ public sealed class KumquatException(Problem problem, string about = "", string 
 }
 
 /// <summary>
-/// Picks free output names and never overwrites a file. Names are held while a batch runs, so files converted
-/// side by side can't be given the same one, not even by another batch or by the command line.
+/// Names the results and never touches a file it didn't make. Everything is written into a hidden folder beside its
+/// destination; what is finished then moves to the first free name, which can't replace anything, not even a file
+/// that appeared in the meantime.
 /// </summary>
-public sealed class OutputPlanner : IDisposable
+public sealed class OutputPlanner
 {
     /// <summary>Null saves next to the original; a relative name is a subfolder of the original's folder.</summary>
-    public string? Folder { get; init; }
+    public string? Folder { get; set; }
     public Func<ToolId, string> Suffix { get; init; } = KQAction.EnglishSuffix;
 
-    readonly Dictionary<string, EventWaitHandle> taken;
-    readonly List<string> claimed = [];
+    readonly Dictionary<string, (string Folder, string Name, string Ext)> finals = new(StringComparer.OrdinalIgnoreCase);
+    string? staging;
 
-    public OutputPlanner() => taken = new(StringComparer.OrdinalIgnoreCase);
-    OutputPlanner(OutputPlanner parent) { taken = parent.taken; Folder = parent.Folder; Suffix = parent.Suffix; }
+    /// <summary>A planner for one file of a batch.</summary>
+    internal OutputPlanner Child() => new() { Folder = Folder, Suffix = Suffix };
 
-    /// <summary>A planner for one file of the batch; it shares names but can clean up after itself.</summary>
-    internal OutputPlanner Child() => new(this);
-    internal OutputPlanner Fresh() => new() { Folder = Folder, Suffix = Suffix };
-
-    string DirectoryFor(string source)
+    public string DirectoryFor(string source)
     {
         var parent = Path.GetDirectoryName(Path.GetFullPath(source.TrimEnd('\\', '/')))!;
         var dir = string.IsNullOrEmpty(Folder) ? parent : Path.Combine(parent, Folder);
@@ -91,60 +88,67 @@ public sealed class OutputPlanner : IDisposable
         return dir;
     }
 
+    /// <summary>Where to write a result until it is finished.</summary>
     public string File(string source, string ext, string? baseName = null, ToolId? tool = null, string? extra = null)
     {
         var name = baseName ?? FileKinds.Stem(source);
         if (tool is { } t) name += " " + Suffix(t);
         if (extra != null) name += " " + extra;
-        return Claim(DirectoryFor(source), name, "." + ext);
+        return Work(DirectoryFor(source), name, "." + ext);
     }
 
-    public string NewFolder(string source, string name) => Claim(DirectoryFor(source), name, "");
+    /// <summary>The same for a folder; it doesn't exist yet.</summary>
+    public string NewFolder(string source, string name) => Work(DirectoryFor(source), name, "");
 
-    string Claim(string dir, string name, string ext)
+    string Work(string dir, string name, string ext)
     {
-        lock (taken)
+        if (staging == null)
         {
-            for (var n = 1; ; n++)
+            staging = Path.Combine(dir, ".kq-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(staging).Attributes |= FileAttributes.Hidden;
+        }
+        for (var n = 1; ; n++)
+        {
+            var path = Path.Combine(staging, Numbered(name, n) + ext);
+            if (finals.TryAdd(path, (dir, name, ext))) return path;
+        }
+    }
+
+    static string Numbered(string name, int n) => n == 1 ? name : $"{name} {n}";
+
+    /// <summary>Moves a finished result to its place and says where that is.</summary>
+    internal async Task<string> Commit(string work)
+    {
+        var (dir, name, ext) = finals[work];
+        var tries = 0;
+        for (var n = 1; ; )
+        {
+            var path = Path.Combine(dir, Numbered(name, n) + ext);
+            if (Path.Exists(path)) { n++; continue; }
+            try
             {
-                var path = Path.Combine(dir, (n == 1 ? name : $"{name} {n}") + ext);
-                if (Path.Exists(path) || taken.ContainsKey(path)) continue;
-                // A named object that every Kumquat of this user sees. It vanishes by itself if the program crashes.
-                var id = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path.ToUpperInvariant()));
-                var hold = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\Kumquat-" + System.Convert.ToHexString(id), out var free);
-                // The other batch may have finished between the two checks.
-                if (!free || Path.Exists(path)) { hold.Dispose(); continue; }
-                taken[path] = hold;
-                claimed.Add(path);
+                if (Directory.Exists(work)) Directory.Move(work, path); else System.IO.File.Move(work, path);
                 return path;
             }
+            catch (IOException) when (Path.Exists(path)) { n++; }
+            // A virus scanner may hold a new file for a moment.
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries++ < 30) { await Task.Delay(100); }
         }
     }
 
-    /// <summary>Lets go of the names. Call it when the whole batch is done.</summary>
-    public void Dispose()
+    /// <summary>Deletes whatever wasn't finished: only Kumquat's own hidden folder.</summary>
+    internal async Task CleanUp()
     {
-        lock (taken)
-        {
-            foreach (var hold in taken.Values) hold.Dispose();
-            taken.Clear();
-        }
-    }
-
-    /// <summary>Deletes half-written results. Every claimed name was free, so nothing of the user's is touched.</summary>
-    internal void Discard()
-    {
-        foreach (var path in claimed)
+        for (var tries = 0; staging != null && Directory.Exists(staging) && tries < 5; tries++)
         {
             try
             {
-                if (Directory.Exists(path)) Directory.Delete(path, true);
-                else System.IO.File.Delete(path);
+                // Files from an archive can be read-only, which would stop this.
+                foreach (var file in Archives.Walk(new DirectoryInfo(staging)).OfType<FileInfo>()) file.Attributes = FileAttributes.Normal;
+                Directory.Delete(staging, true);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(100); }
         }
-        claimed.Clear();
     }
 
     /// <summary>A free name in a folder, for moving a file there.</summary>

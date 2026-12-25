@@ -217,16 +217,56 @@ public sealed class EngineTests : IDisposable
         Assert.Equal("scan 001.png, scan 002.png, scan 003.png", string.Join(", ", pictures.Select(Path.GetFileName)));
     }
 
-    /// <summary>Two batches at once, like the ring and the command line.</summary>
+    /// <summary>A file that appears while Kumquat works must survive, whether the work succeeds or not.</summary>
     [Fact]
-    public void TwoBatchesNeverShareAName()
+    public async Task FilesThatAppearMeanwhileAreSafe()
     {
-        using OutputPlanner one = new(), two = new();
-        Assert.Equal("a.pdf", Path.GetFileName(one.File(At("a.docx"), "pdf")));
-        Assert.Equal("a 2.pdf", Path.GetFileName(two.File(At("a.docx"), "pdf")));
-        one.Dispose();
-        using var three = new OutputPlanner();
-        Assert.Equal("a.pdf", Path.GetFileName(three.File(At("a.docx"), "pdf")));
+        var planner = new OutputPlanner();
+        var work = planner.File(At("a.docx"), "pdf");
+        File.WriteAllText(work, "made");
+        Text("a.pdf", "mine");
+        Assert.Equal("a 2.pdf", Path.GetFileName(await planner.Commit(work)));
+        await planner.CleanUp();
+        Assert.Equal("mine", File.ReadAllText(At("a.pdf")));
+
+        var folder = new OutputPlanner();
+        Directory.CreateDirectory(folder.NewFolder(At("big.zip"), "big"));
+        Directory.CreateDirectory(At("big"));
+        Text("big/mine.txt", "mine");
+        await folder.CleanUp();
+        Assert.Equal("mine", File.ReadAllText(At("big/mine.txt")));
+        Assert.Empty(Directory.GetDirectories(dir, ".kq-*"));
+    }
+
+    [Fact]
+    public async Task ImageToolsKeepEveryPageOfAScan()
+    {
+        using (var pages = new MagickImageCollection())
+        {
+            for (uint i = 1; i <= 2; i++) pages.Add(new MagickImage(MagickColors.White, 100 * i, 50));
+            pages.Write(At("scan.tif"), MagickFormat.Tiff);
+        }
+        var made = (await Do(KQAction.Use(ToolId.rotate), null, At("scan.tif"))).Outputs;
+        Assert.Equal("scan 001 Rotated.tiff, scan 002 Rotated.tiff", string.Join(", ", made.Select(Path.GetFileName)));
+        Assert.All(made, f => Assert.Equal(dir, Path.GetDirectoryName(f)));
+    }
+
+    [Fact]
+    public async Task PicturesDontRestartNumberedLists()
+    {
+        Image("a.png");
+        var html = File.ReadAllText(await To(OutputFormat.html, Text("steps.md", "1. one ![](a.png)\n2. two ![](a.png)\n3. three\n")));
+        Assert.Contains("3", File.ReadAllText(await To(OutputFormat.txt, Text("steps2.md", "1. one ![](a.png)\n2. two ![](a.png)\n3. three\n"))).Split('\n').First(l => l.Contains("three")));
+        Assert.Contains("three", html);
+    }
+
+    /// <summary>Anyone may open it, but changing it has a password of its own.</summary>
+    [Fact]
+    public async Task PdfsThatOnlyRestrictChangesStillWork()
+    {
+        using (var doc = PdfReader.Open(Pdf("a.pdf", 2), PdfDocumentOpenMode.Modify)) { doc.SecurityHandler.SetEncryptionToV5(); doc.SecuritySettings.OwnerPassword = "owner"; doc.Save(At("limited.pdf")); }
+        Assert.Equal(2, Widths(await Use(ToolId.rotatePDF, At("limited.pdf"))).Length);
+        Assert.Equal(2, Widths(await Use(ToolId.numberPages, At("limited.pdf"))).Length);
     }
 
     [Fact]
@@ -234,6 +274,7 @@ public sealed class EngineTests : IDisposable
     {
         Directory.CreateDirectory(At("watch"));
         using var watcher = new FolderWatcher(new WatchRule(At("watch"), KQAction.To(OutputFormat.jpg).Id, MoveOriginals: true), new Settings(), _ => { });
+        await watcher.Ready;
         for (var round = 1; round <= 2; round++)
         {
             File.Move(Image("scan.png"), At("watch/scan.png"));

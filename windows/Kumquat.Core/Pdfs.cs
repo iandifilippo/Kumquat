@@ -37,16 +37,32 @@ public static class Pdfs
         result.Save(output);
     }
 
+    /// <summary>
+    /// Opens a PDF to change it. One that anyone may read but that has a separate password for changes can only
+    /// give its pages, so those go into a new document, without bookmarks and forms.
+    /// </summary>
+    static PdfDocument Edit(string input)
+    {
+        try { return Open(input, mode: PdfDocumentOpenMode.Modify); }
+        catch (KumquatException)
+        {
+            using var from = Open(input);
+            var copy = new PdfDocument();
+            foreach (var page in from.Pages) copy.AddPage(page);
+            return copy;
+        }
+    }
+
     public static void Rotate(string input, string output)
     {
-        using var doc = Open(input, mode: PdfDocumentOpenMode.Modify);
+        using var doc = Edit(input);
         foreach (var page in doc.Pages) page.Rotate = (page.Rotate + 90) % 360;
         doc.Save(output);
     }
 
     public static void Protect(string input, string output, string password)
     {
-        using var doc = Open(input, mode: PdfDocumentOpenMode.Modify);
+        using var doc = Edit(input);
         doc.SecurityHandler.SetEncryptionToV5();
         doc.SecuritySettings.UserPassword = password;
         doc.SecuritySettings.OwnerPassword = password;
@@ -71,7 +87,7 @@ public static class Pdfs
     /// <summary>Draws on top of every page, upright even when the page is stored rotated.</summary>
     static void Stamp(string input, string output, Action<XGraphics, double, double, int, int> draw)
     {
-        using var result = Open(input, mode: PdfDocumentOpenMode.Modify);
+        using var result = Edit(input);
         for (var i = 0; i < result.PageCount; i++)
         {
             var page = result.Pages[i];
@@ -237,7 +253,7 @@ public static class Pdfs
         if (!strong)
         {
             // Rewriting drops unused objects and packs the rest; text stays selectable.
-            using var doc = Open(input, mode: PdfDocumentOpenMode.Modify);
+            using var doc = Edit(input);
             doc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
             doc.Options.CompressContentStreams = true;
             doc.Save(output);

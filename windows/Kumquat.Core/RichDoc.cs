@@ -69,7 +69,9 @@ public static partial class RichDoc
     /// </summary>
     static Func<string, byte[]?> Beside(string path)
     {
-        var folder = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(path))!) + Path.DirectorySeparatorChar;
+        var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        // A drive's own folder (E:\) already ends in one.
+        if (!Path.EndsInDirectorySeparator(folder)) folder += Path.DirectorySeparatorChar;
         return address =>
         {
             try
@@ -445,6 +447,8 @@ public static partial class RichDoc
         var counters = new int[10];
         foreach (var b in doc)
         {
+            // A picture inside a step doesn't end the list.
+            if (b.Kind == BlockKind.Picture) { yield return (b, 0); continue; }
             var level = Math.Clamp(b.Level, 0, 9);
             if (b.Kind is BlockKind.Numbered) counters[level]++;
             if (b.Kind is not (BlockKind.Numbered or BlockKind.Bullet)) Array.Clear(counters);
@@ -625,7 +629,7 @@ public static partial class RichDoc
         foreach (var b in doc)
         {
             if (b.Kind == BlockKind.Numbered && !inNumbers) lists++;
-            inNumbers = b.Kind == BlockKind.Numbered || inNumbers && b.Kind == BlockKind.Bullet;
+            inNumbers = b.Kind == BlockKind.Numbered || inNumbers && b.Kind is BlockKind.Bullet or BlockKind.Picture;
             if (b.Picture is { } picture)
             {
                 pictures.Add(picture);

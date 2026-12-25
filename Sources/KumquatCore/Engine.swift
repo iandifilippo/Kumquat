@@ -17,24 +17,22 @@ public struct Engine: Sendable {
     public func run(_ action: KQAction, on urls: [URL], parameters: ToolParameters = .none,
                     progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> ActionOutcome {
         guard !urls.isEmpty else { throw KumquatError.badData("No files were given.") }
-        var batch = self
-        batch.planner.reservations = NameReservations()
         do {
-            return try await batch.runBatch(action, on: urls, parameters: parameters, progress: progress)
+            return try await runBatch(action, on: urls, parameters: parameters, progress: progress)
         } catch {
             if Task.isCancelled { throw KumquatError.cancelled }
             throw error
         }
     }
 
-    /// Runs `work` with its own record of output names and removes anything half-written if it fails.
-    private func cleaningUp<T>(_ work: (Engine) async throws -> T) async throws -> T {
+    /// Runs `work` with a staging folder of its own, then moves what it made into place.
+    private func staged(_ work: (Engine) async throws -> ([URL], String?)) async throws -> ([URL], String?) {
         var one = self
-        one.planner.reservations = planner.reservations.child()
-        do { return try await work(one) } catch {
-            one.planner.reservations.discard()
-            throw error
-        }
+        let staging = OutputStaging()
+        one.planner.staging = staging
+        defer { staging.cleanUp() }
+        let (made, detail) = try await work(one)
+        return (try made.map(staging.commit), detail)
     }
 
     /// How many files to work on at once. Video, OCR and page layout already use the whole machine
@@ -54,34 +52,34 @@ public struct Engine: Sendable {
 
         // Group actions that turn many files into one.
         if case .tool(.merge) = action {
-            let out = try await cleaningUp { me in
+            let (made, _) = try await staged { me in
                 let out = try me.planner.url(for: urls[0], tool: .merge, ext: "pdf")
                 try PDFs.merge(urls, into: out)
-                return out
+                return ([out], nil)
             }
             progress(1, 1)
-            return outcome([out], inputBytes)
+            return outcome(made, inputBytes)
         }
         if case .convert(.pdf) = action, urls.count > 1, options.combineImagesIntoPDF,
            Set(urls.map(FileKind.of)).isSubset(of: [.image, .pdf]) {
-            let out = try await cleaningUp { me in
+            let (made, _) = try await staged { me in
                 let out = try me.planner.url(for: urls[0], tool: urls.allSatisfy { FileKind.of($0) == .pdf } ? .merge : nil, ext: "pdf")
                 try PDFs.merge(urls, into: out)
-                return out
+                return ([out], nil)
             }
             progress(1, 1)
-            return outcome([out], inputBytes)
+            return outcome(made, inputBytes)
         }
 
         if case .tool(.zip) = action {
             let name = urls.count == 1 ? OutputPlanner.stem(urls[0]) : planner.suffix(.zip)
-            let out = try await cleaningUp { me in
+            let (made, _) = try await staged { me in
                 let out = try me.planner.url(for: urls[0], baseName: name, ext: "zip")
                 try await Archives.zip(urls, to: out)
-                return out
+                return ([out], nil)
             }
             progress(1, 1)
-            return outcome([out], inputBytes)
+            return outcome(made, inputBytes)
         }
 
         // One bad file never stops the others: failures are collected and reported at the end.
@@ -96,7 +94,7 @@ public struct Engine: Sendable {
                 next += 1
                 group.addTask {
                     do {
-                        return (i, .success(try await self.cleaningUp { try await $0.runSingle(action, url: urls[i], parameters: parameters) }))
+                        return (i, .success(try await self.staged { try await $0.runSingle(action, url: urls[i], parameters: parameters) }))
                     } catch {
                         return (i, .failure(error))
                     }
@@ -139,7 +137,22 @@ public struct Engine: Sendable {
     private func runSingle(_ action: KQAction, url: URL, parameters: ToolParameters) async throws -> ([URL], String?) {
         switch action {
         case .convert(let format): return (try await convert(url, to: format), nil)
-        case .tool(let tool): return try await apply(tool, to: url, parameters: parameters)
+        case .tool(let tool):
+            guard tool != .extractText, FileKind.of(url) == .image, Images.pageCount(url) > 1 else { return try await apply(tool, to: url, parameters: parameters) }
+            // A scan with several pages: each page by itself, so none gets lost.
+            let temp = try Archives.temporaryFolder()
+            defer { try? FileManager.default.removeItem(at: temp) }
+            var one = self
+            one.planner.location = .folder(try planner.directory(for: url))
+            var made: [URL] = []
+            for i in 0..<Images.pageCount(url) {
+                try Task.checkCancellation()
+                let single = temp.appendingPathComponent(OutputPlanner.stem(url) + String(format: " %03d.tiff", i + 1))
+                let (image, props) = try Images.load(url, page: i)
+                try Images.write(image, to: single, format: .tiff, quality: 1, properties: props)
+                made += try await one.apply(tool, to: single, parameters: parameters).0
+            }
+            return (made, nil)
         }
     }
 
@@ -397,8 +410,7 @@ public struct Engine: Sendable {
             return ([out], nil)
 
         case .extractText:
-            let (image, _) = try Images.load(url)
-            let text = try VisionTools.recognizeText(image)
+            let text = try (0..<Images.pageCount(url)).map { try VisionTools.recognizeText(try Images.load(url, page: $0).image) }.joined(separator: "\n\n")
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw KumquatError.noText }
             let out = try planner.url(for: url, tool: .extractText, ext: "txt")
             try Data(text.utf8).write(to: out)

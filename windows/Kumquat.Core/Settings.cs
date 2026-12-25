@@ -96,13 +96,17 @@ public sealed class FolderWatcher : IDisposable
     /// <summary>Ends once the watcher has stopped and put its last file away.</summary>
     public Task Finished { get; }
 
-    public FolderWatcher(WatchRule rule, Settings settings, Action<string> log)
+    /// <summary>Ends when the files that were already in the folder are known.</summary>
+    public Task Ready => ready.Task;
+    readonly TaskCompletionSource ready = new();
+
+    /// <param name="after">The watcher of the same folder that this one replaces; what it left unfinished isn't forgotten.</param>
+    public FolderWatcher(WatchRule rule, Settings settings, Action<string> log, FolderWatcher? after = null)
     {
         (this.rule, this.settings, this.log) = (rule, settings, log);
         action = KQAction.FromId(rule.Action) ?? throw new KumquatException(Problem.BadData, "Unknown action " + rule.Action);
-        // Only files that arrive from now on.
-        foreach (var file in Files() ?? []) handled.Add(file);
-        Finished = Task.Run(Loop);
+        // Off this thread: a network folder that is offline takes many seconds to answer.
+        Finished = Task.Run(() => Loop(after));
     }
 
     /// <summary>Null when the folder can't be reached right now, like a network drive that is offline.</summary>
@@ -112,15 +116,24 @@ public sealed class FolderWatcher : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    async Task Loop()
+    async Task Loop(FolderWatcher? after)
     {
+        if (after != null)
+        {
+            await after.Finished;
+            if (after.ready.Task.IsCompleted) { handled.UnionWith(after.handled); ready.SetResult(); }
+        }
+        // Only files that arrive from now on. A folder that can't be reached yet is looked at once it can.
+        void LookFirst() { if (!ready.Task.IsCompleted && Files() is { } old) { handled.UnionWith(old); ready.SetResult(); } }
+        LookFirst();
         // Looking every second works on network and cloud folders too, where change events get lost.
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try
         {
             while (await timer.WaitForNextTickAsync(stop.Token))
             {
-                if (Files() is not { } files) continue;
+                LookFirst();
+                if (!ready.Task.IsCompleted || Files() is not { } files) continue;
                 // A name that went away may come back with a new file: scanners often reuse them.
                 handled.IntersectWith(files);
                 foreach (var file in files.Where(f => !handled.Contains(f)))
@@ -152,8 +165,10 @@ public sealed class FolderWatcher : IDisposable
             Directory.CreateDirectory(done);
             File.Move(file, OutputPlanner.Unique(Path.Combine(done, Path.GetFileName(file))));
         }
-        catch (Exception e) when (e is not OperationCanceledException) { log($"✗ {Path.GetFileName(file)}: {e.Message}"); }
+        catch (Exception e) when (stop.IsCancellationRequested) { handled.Remove(file); throw new OperationCanceledException(e.Message, e); }
+        catch (Exception e) { log($"✗ {Path.GetFileName(file)}: {e.Message}"); }
     }
 
+    public WatchRule Rule => rule;
     public void Dispose() => stop.Cancel();
 }

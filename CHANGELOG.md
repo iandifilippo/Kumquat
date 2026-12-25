@@ -22,6 +22,7 @@
 - The command line has `--json`, `--recursive`, `--max-size` and `--pages`
 
 **Fixed**
+- If a file with the same name appeared while Kumquat was working, it could be replaced or deleted. Results are now finished in a hidden folder and never replace anything
 - Text, Markdown and Word files became a PDF with one endless page. They now get normal pages with margins, and links work
 - Accents broke in HTML files that don't say their encoding
 - Scans with several pages in one TIFF lost all but the first

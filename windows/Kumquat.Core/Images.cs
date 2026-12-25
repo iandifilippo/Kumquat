@@ -35,6 +35,14 @@ public static class Images
         _ => throw new KumquatException(Problem.Unsupported, FileKinds.Ext(path).ToUpperInvariant()),
     };
 
+    /// <summary>Photoshop keeps a picture's layers in its TIFF files; they aren't pages.</summary>
+    static MagickReadSettings Tiff()
+    {
+        var settings = new MagickReadSettings { Format = MagickFormat.Tiff };
+        settings.SetDefine(MagickFormat.Tiff, "ignore-layers", true);
+        return settings;
+    }
+
     /// <summary>How many pages a scan has; every other picture counts as one.</summary>
     public static int PageCount(string path)
     {
@@ -43,7 +51,7 @@ public static class Images
         {
             using var stream = File.OpenRead(path);
             using var pages = new MagickImageCollection();
-            pages.Ping(stream, new MagickReadSettings { Format = MagickFormat.Tiff });
+            pages.Ping(stream, Tiff());
             return pages.Count;
         }
         catch (MagickException) { throw new KumquatException(Problem.Unreadable, path); }
@@ -79,7 +87,7 @@ public static class Images
     static MagickImage Load(Stream stream, string path, int page)
     {
         var format = ReaderFor(path);
-        var settings = new MagickReadSettings { Format = format };
+        var settings = format == MagickFormat.Tiff ? Tiff() : new MagickReadSettings { Format = format };
         if (format == MagickFormat.Svg)
         {
             settings.Density = new Density(192);
