@@ -34,11 +34,11 @@ sealed class SettingsWindow : Window
     }
 
     internal void Select(int index) => menu.SelectedIndex = index;
-    void Fill() => menu.ItemsSource = pages.Select(p => Title(p.Name)).ToList();
+    void Fill() => menu.ItemsSource = pages.Select(p => PageTitle(p.Name)).ToList();
     void Reload() { var i = menu.SelectedIndex; Fill(); menu.SelectedIndex = i; page.Content = pages[i].Make(); }
 
     // Listed here so scripts/check-translations.py sees every name.
-    static new string Title(string name) => name switch
+    static string PageTitle(string name) => name switch
     {
         "General" => L("General"), "Appearance" => L("Appearance"), "Formats & Tools" => L("Formats & Tools"), "Saving" => L("Saving"),
         "Quality" => L("Quality"), "Automation" => L("Automation"), "Engines" => L("Engines"), _ => L("About"),

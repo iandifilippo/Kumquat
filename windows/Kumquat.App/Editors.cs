@@ -25,7 +25,7 @@ static class Editors
                     done(new ToolParameters.Watermark(text));
                 }),
                 ToolId.pages => Ask(L("Pick Pages"), L("Pages to keep, in the order you want them. This PDF has %d.", Pdfs.PageCount(files[0])), "1-", L("Save"), text => done(new ToolParameters.Pages(text)),
-                    text => PageRange.Parse(text, Pdfs.PageCount(files[0])) != null),
+                    text => KumquatCore.PageRange.Parse(text, Pdfs.PageCount(files[0])) != null),
                 _ => Password(tool, done),
             };
             window.Show();
