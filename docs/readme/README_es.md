@@ -18,6 +18,10 @@ Imágenes, PDF, documentos, hojas de cálculo, e-books, vídeo, audio y archivos
 [![Última versión](https://img.shields.io/github/v/release/iandifilippo/Kumquat?style=flat-square&color=FF5E1A&label=descargar)](https://github.com/iandifilippo/Kumquat/releases/latest)
 ![Precio: gratis](https://img.shields.io/badge/precio-gratis-4ADE80?style=flat-square)
 
+### [▶ Prueba el anillo en tu navegador](https://iandifilippo.github.io/Kumquat/#try)
+
+Suelta un archivo en la página y conviértelo ahí mismo. Sin instalar ni subir nada.
+
 **[Sitio web](https://iandifilippo.github.io/Kumquat/)** · [Instalación](#instalación) · [Cómo se usa](#cómo-se-usa) · [Qué convierte](#qué-convierte) · [Motores](#motores-opcionales) · [Automatización](#automatización-y-terminal) · [Preguntas](#preguntas-frecuentes)
 
 <code>curl -fsSL https://raw.githubusercontent.com/iandifilippo/Kumquat/main/install.sh | bash</code>
