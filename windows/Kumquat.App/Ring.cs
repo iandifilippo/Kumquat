@@ -113,7 +113,7 @@ sealed class RingView : FrameworkElement
             var ink = hot ? Brushes.White : text;
             var room = Math.Min(62 * k, step >= Math.PI ? 62 * k : 2 * Math.Sin(step / 2) * (g.Inner + g.Outer) / 2 - 8 * k);
             if (labels != "text") Draw(dc, Glyphs.For(Items[i]), Glyphs.Font, (labels == "icon" ? 21 : 15) * k, ink, at + new Vector(0, labels == "icon" ? 0 : -8 * k), 100, false);
-            if (labels != "icon") Draw(dc, Items[i].Title.ToUpper(CultureInfo.CurrentCulture), Face, 10.5 * k, ink, at + new Vector(0, labels == "text" ? 0 : 8 * k), room, true);
+            if (labels != "icon") DrawLabel(dc, Items[i].Title.ToUpper(CultureInfo.CurrentCulture), 10.5 * k, ink, at + new Vector(0, labels == "text" ? 0 : 8 * k), room);
             if (hot) dc.Pop();
             dc.Pop();
         }
@@ -185,11 +185,24 @@ sealed class RingView : FrameworkElement
     FormattedText Format(string text, FontFamily font, double size, Brush brush, bool bold) =>
         new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(font, FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
+    /// <summary>Two words that would get too small on one line go on two.</summary>
+    void DrawLabel(DrawingContext dc, string text, double size, Brush brush, Point at, double room)
+    {
+        var space = text.IndexOf(' ');
+        if (space < 0 || Format(text, Face, size, brush, true).Width * 0.85 <= room) { Draw(dc, text, Face, size, brush, at, room, true); return; }
+        // Break where the longer line is shortest.
+        for (var next = text.IndexOf(' ', space + 1); next > 0; next = text.IndexOf(' ', next + 1))
+            if (Math.Max(next, text.Length - next) < Math.Max(space, text.Length - space)) space = next;
+        size *= 0.88;
+        Draw(dc, text[..space], Face, size, brush, at + new Vector(0, -size * 0.15), room, true);
+        Draw(dc, text[(space + 1)..], Face, size, brush, at + new Vector(0, size * 0.95), room, true);
+    }
+
     /// <summary>Centered on a point, shrunk down to 60% when the text is too wide.</summary>
     void Draw(DrawingContext dc, string text, FontFamily font, double size, Brush brush, Point at, double maxWidth, bool bold)
     {
         var t = Format(text, font, size, brush, bold);
-        if (t.Width > maxWidth) t.SetFontSize(size * Math.Max(0.6, maxWidth / t.Width));
+        if (t.Width > maxWidth) t.SetFontSize(size * Math.Max(0.6, 0.97 * maxWidth / t.Width));
         if (t.Width > maxWidth) { t.MaxTextWidth = Math.Max(1, maxWidth); t.MaxLineCount = 1; t.Trimming = TextTrimming.CharacterEllipsis; }
         dc.DrawText(t, new(at.X - Math.Min(t.Width, maxWidth) / 2, at.Y - t.Height / 2));
     }

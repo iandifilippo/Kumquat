@@ -10,6 +10,9 @@ namespace KumquatTests;
 
 public sealed class EngineTests : IDisposable
 {
+    // PDFsharp takes its font settings once, before first use; the tests' own PDFs need Kumquat's too.
+    static EngineTests() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Pdfs).TypeHandle);
+
     readonly string dir = Directory.CreateTempSubdirectory("kumquat-tests-").FullName;
     public EngineTests() => Engines.Current = new Engines();
     public void Dispose() { Engines.Refresh(); Directory.Delete(dir, true); }
