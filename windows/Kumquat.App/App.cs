@@ -16,7 +16,7 @@ sealed class App : Application
     static readonly string Name = "Kumquat-" + Environment.UserName + "-" + System.Diagnostics.Process.GetCurrentProcess().SessionId;
     // Loaded on first use: pack:// addresses only work once the Application exists.
     static BitmapFrame? icon;
-    public static BitmapFrame Icon => icon ??= BitmapFrame.Create(new Uri("pack://application:,,,/KumquatApp;component/kumquat.ico"));
+    public static BitmapFrame Icon => icon ??= BitmapDecoder.Create(new Uri("pack://application:,,,/KumquatApp;component/kumquat.ico"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.MaxBy(f => f.PixelWidth)!;
     public static Tray? Tray { get; private set; }
     public static DragMonitor? Monitor { get; private set; }
     static readonly List<FolderWatcher> watchers = [];
@@ -40,9 +40,20 @@ sealed class App : Application
 
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown, ThemeMode = ThemeMode.System };
         // Buttons and check marks in Kumquat's orange, dark enough for white text on it.
-        foreach (var (key, color) in new[] { ("AccentFillColorDefaultBrush", "#C2410C"), ("AccentFillColorSecondaryBrush", "#D0531F"), ("AccentFillColorTertiaryBrush", "#DB6A3B") })
-            app.Resources[key] = new SolidColorBrush(Theme.ColorOf(color));
-        app.Resources["TextOnAccentFillColorPrimaryBrush"] = Brushes.White;
+        string[] filled =
+        [
+            "AccentButtonBackground", "CheckBoxCheckBackgroundFillChecked", "CheckBoxCheckBackgroundStrokeChecked", "SliderTrackValueFill", "SliderThumbBackground",
+            "ComboBoxItemPillFillBrush", "ComboBoxBorderBrushFocused", "ProgressBarForeground", "TextControlFocusedBorderBrush",
+        ];
+        var orange = Theme.ColorOf("#C2410C");
+        foreach (var key in filled)
+        {
+            app.Resources[key] = new SolidColorBrush(orange);
+            app.Resources[key + "PointerOver"] = new SolidColorBrush(orange) { Opacity = 0.9 };
+            app.Resources[key + "Pressed"] = new SolidColorBrush(orange) { Opacity = 0.8 };
+        }
+        foreach (var key in new[] { "AccentButtonForeground", "CheckBoxCheckGlyphForeground" })
+            foreach (var state in new[] { "", "PointerOver", "Pressed" }) app.Resources[key + state] = Brushes.White;
         Loc.Use(Settings.Current.Language);
         if (args is ["--screenshots", var folder, ..])
         {

@@ -117,6 +117,14 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("3 / 3", text);
     }
 
+    [Theory]
+    [InlineData("机密"), InlineData("社外秘コピー"), InlineData("기밀 문서"), InlineData("Черновик"), InlineData("Muestra ñ")]
+    public async Task WatermarksInEveryScript(string text)
+    {
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(await Use(ToolId.watermark, Pdf("a.pdf", 1), new ToolParameters.Watermark(text)));
+        Assert.Contains(text.Replace(" ", ""), pdf.GetPage(1).Text.Replace(" ", ""));
+    }
+
     [Fact]
     public async Task PasswordsWork()
     {

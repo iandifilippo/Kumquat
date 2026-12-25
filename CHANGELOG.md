@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0
+## 1.1.0 — 2026-12-25
 
 **Kumquat for Windows**
 - The same ring, tools, settings, watch folders and `kumquat` command, for 64-bit Windows 10 and 11, with an installer and a portable version

@@ -70,6 +70,7 @@ sealed class SettingsWindow : Window
         "Quality" => L("Quality"), "Automation" => L("Automation"), "Engines" => L("Engines"), _ => L("About"),
     };
 
+    static UIElement Intro(string text) => new Border { Child = Dim(text), Margin = new Thickness(0, 0, 0, 14) };
     static UIElement Section(string? title, params UIElement[] rows)
     {
         var card = new Border { CornerRadius = new(8), Padding = new(16), BorderThickness = new(1), BorderBrush = Theme.Solid(40, 128), Background = Theme.Solid(Native.SystemIsDark ? (byte)14 : (byte)170, 255), Child = Ui.Stack(12, rows), Margin = new(0, 6, 0, 16) };
@@ -110,7 +111,7 @@ sealed class SettingsWindow : Window
 
     UIElement FormatsAndTools()
     {
-        var stack = Ui.Stack(0, Dim(L("Choose what appears on the ring for each kind of file. Fewer slices make bigger targets.")));
+        var stack = Ui.Stack(0, Intro(L("Choose what appears on the ring for each kind of file. Fewer slices make bigger targets.")));
         foreach (var kind in Enum.GetValues<FileKind>().Where(k => k is not (FileKind.Other or FileKind.Folder)))
         {
             var (convert, tools) = Catalog.All(kind);
@@ -228,7 +229,7 @@ sealed class SettingsWindow : Window
             var command = new TextBox { Text = install, IsReadOnly = true, FontFamily = new("Consolas"), FontSize = 12.5 };
             return Section(name, Ui.Text(path != null ? $"✓ {L("Installed")}  {path}" : L("Not installed"), 13), Dim(what), path != null ? Ui.Row(0) : Ui.Row(8, command, Ui.Button(L("Copy"), () => Clipboard.SetDataObject(install, true))));
         }
-        return Ui.Stack(0, Dim(L("Kumquat converts most files on its own. These free tools add more formats. Kumquat never downloads them; install them and they're picked up automatically.")),
+        return Ui.Stack(0, Intro(L("Kumquat converts most files on its own. These free tools add more formats. Kumquat never downloads them; install them and they're picked up automatically.")),
             Row("FFmpeg", e.FFmpeg, L("WebM, MKV, AVI, FLV and other video; MP3, OGG, OPUS; frames and GIFs from any video"), "winget install Gyan.FFmpeg"),
             Row("LibreOffice", e.SOffice, L("Excel, PowerPoint and OpenDocument to PDF; Word to PDF with exact layout"), "winget install TheDocumentFoundation.LibreOffice"),
             Row("Ghostscript", e.Ghostscript, L("Much better PDF compression that keeps text selectable"), "winget install ArtifexSoftware.GhostScript"),

@@ -11,7 +11,7 @@ namespace KumquatCore;
 /// <summary>PDFs: PDFsharp edits them, PdfPig reads their text and Windows' own renderer draws the pages.</summary>
 public static class Pdfs
 {
-    static Pdfs() => PdfSharp.Fonts.GlobalFontSettings.UseWindowsFontsUnderWindows = true;
+    static Pdfs() => PdfSharp.Fonts.GlobalFontSettings.FontResolver = new WindowsFonts();
 
     /// <summary>"Import" is for taking pages out; "Modify" keeps bookmarks, forms and everything else in the file.</summary>
     static PdfDocument Open(string path, string? password = null, PdfDocumentOpenMode mode = PdfDocumentOpenMode.Import)
@@ -94,11 +94,11 @@ public static class Pdfs
     public static void Watermark(string input, string output, string text) => Stamp(input, output, (canvas, w, h, _, _) =>
     {
         // As big as fits along the diagonal.
-        var probe = canvas.MeasureString(text, new XFont("Segoe UI", 100, XFontStyleEx.Bold));
+        var probe = canvas.MeasureString(text, new XFont(WindowsFonts.For(text), 100, XFontStyleEx.Bold));
         var size = Math.Clamp(Math.Sqrt(w * w + h * h) * 0.7 / Math.Max(probe.Width, 1) * 100, 8, Math.Min(w, h) * 0.25);
         canvas.TranslateTransform(w / 2, h / 2);
         canvas.RotateTransform(-Math.Atan2(h, w) * 180 / Math.PI);
-        canvas.DrawString(text, new XFont("Segoe UI", size, XFontStyleEx.Bold), new XSolidBrush(XColor.FromArgb(46, 90, 90, 90)), 0, 0, XStringFormats.Center);
+        canvas.DrawString(text, new XFont(WindowsFonts.For(text), size, XFontStyleEx.Bold), new XSolidBrush(XColor.FromArgb(46, 90, 90, 90)), 0, 0, XStringFormats.Center);
     });
 
     public static void NumberPages(string input, string output) => Stamp(input, output, (canvas, w, h, page, count) =>
