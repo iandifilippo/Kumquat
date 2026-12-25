@@ -38,6 +38,20 @@ Before installing anything:
 | [FileExplorer](https://github.com/conaticus/FileExplorer) | GPL-3.0 | Windows, Mac, Linux | Explorer made with Tauri; no changes since September 2025 |
 | [Mosaic](https://github.com/FrCynda/Mosaic) | MIT | Windows | New project: tabs, split panes and search inside files |
 
+### Kumquat in Arke's menu
+
+Arke 0.15 and later can run your own commands on the selected files. In Arke, go to **Settings → Context menu → Custom commands** and add one with this command line; it opens Kumquat's ring for everything you selected:
+
+```text
+"%LOCALAPPDATA%\Programs\Kumquat\KumquatApp.exe" --open {sources}
+```
+
+Or skip the ring and always convert to the same format:
+
+```text
+"%LOCALAPPDATA%\Programs\Kumquat\kumquat.exe" convert {sources} --to jpg
+```
+
 ## Instant search
 
 | Project | License | Runs on | What it is |
