@@ -145,6 +145,23 @@ public struct Engine: Sendable {
 
     // MARK: - Convert
 
+    private func writeImage(_ url: URL, page: Int, to target: URL, format: OutputFormat) async throws {
+        let engines = Engines.current
+        let external = format == .webp || (format == .jxl && !OutputFormat.writableImageFormats.contains(.jxl))
+        if format == .webp, !engines.canWriteWebP { throw KumquatError.needsEngine("WebP") }
+        if external, format == .jxl, engines.cjxl == nil { throw KumquatError.needsEngine("JPEG XL") }
+        let (image, props) = try Images.load(url, page: page)
+        guard external else {
+            return try Images.write(image, to: target, format: format, quality: options.imageQuality, properties: options.keepMetadata ? props : nil)
+        }
+        // The encoders read few camera formats, so ImageIO decodes for them.
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("kumquat-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try Images.write(image, to: temp, format: .png, quality: 1)
+        if format == .webp { return try await FFmpeg.webp(temp, to: target, quality: options.imageQuality) }
+        _ = try await Engines.run(engines.cjxl!, ["--quiet", "-q", "\(Int(options.imageQuality * 100))", temp.path, target.path])
+    }
+
     private func convert(_ url: URL, to format: OutputFormat) async throws -> [URL] {
         let kind = FileKind.of(url)
         let ext = url.pathExtension.lowercased()
@@ -152,30 +169,22 @@ public struct Engine: Sendable {
         let out = { try planner.url(for: url, ext: format.fileExtension) }
 
         switch (kind, format) {
-        case (.image, .webp):
-            // The encoders read few camera formats, so decode with ImageIO first.
-            guard engines.canWriteWebP else { throw KumquatError.needsEngine("WebP") }
+        case (.image, .pdf) where Images.pageCount(url) > 1:
             let target = try out()
-            let temp = FileManager.default.temporaryDirectory.appendingPathComponent("kumquat-\(UUID().uuidString).png")
-            defer { try? FileManager.default.removeItem(at: temp) }
-            try Images.write(try Images.load(url).image, to: temp, format: .png, quality: 1)
-            try await FFmpeg.webp(temp, to: target, quality: options.imageQuality)
-            return [target]
-
-        case (.image, .jxl) where !OutputFormat.writableImageFormats.contains(.jxl):
-            guard let cjxl = engines.cjxl else { throw KumquatError.needsEngine("JPEG XL") }
-            let target = try out()
-            let temp = FileManager.default.temporaryDirectory.appendingPathComponent("kumquat-\(UUID().uuidString).png")
-            defer { try? FileManager.default.removeItem(at: temp) }
-            try Images.write(try Images.load(url).image, to: temp, format: .png, quality: 1)
-            try await Engines.run(cjxl, ["--quiet", "-q", "\(Int(options.imageQuality * 100))", temp.path, target.path])
+            try PDFs.merge([url], into: target)
             return [target]
 
         case (.image, _):
-            let target = try out()
-            let (image, props) = try Images.load(url)
-            try Images.write(image, to: target, format: format, quality: options.imageQuality, properties: options.keepMetadata ? props : nil)
-            return [target]
+            // Scanners put several pages in one TIFF; each becomes a picture, like the pages of a PDF.
+            let count = Images.pageCount(url)
+            var outs: [URL] = []
+            for i in 0..<count {
+                try Task.checkCancellation()
+                let target = try planner.url(for: url, extra: count > 1 ? String(format: "%03d", i + 1) : nil, ext: format.fileExtension)
+                try await writeImage(url, page: i, to: target, format: format)
+                outs.append(target)
+            }
+            return outs
 
         case (.pdf, .jpg), (.pdf, .png), (.pdf, .tiff):
             let doc = try PDFs.open(url)

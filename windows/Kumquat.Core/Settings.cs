@@ -38,6 +38,8 @@ public sealed class Settings
     public BackgroundStyle Background { get; set; } = new();
     /// <summary>Slices the user turned off, as "Image/convert.psd".</summary>
     public HashSet<string> Hidden { get; set; } = ["Image/convert.psd", "Image/convert.bmp", "Data/convert.jsonl"];
+    /// <summary>Whether Kumquat turned on Windows' setting for large folders, so uninstalling never undoes the user's own choice.</summary>
+    public bool MadeFoldersFast { get; set; }
     public List<WatchRule> WatchRules { get; set; } = [];
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -91,20 +93,23 @@ public sealed class FolderWatcher : IDisposable
     readonly Dictionary<string, long> seen = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> handled = new(StringComparer.OrdinalIgnoreCase);
     readonly CancellationTokenSource stop = new();
+    /// <summary>Ends once the watcher has stopped and put its last file away.</summary>
+    public Task Finished { get; }
 
     public FolderWatcher(WatchRule rule, Settings settings, Action<string> log)
     {
         (this.rule, this.settings, this.log) = (rule, settings, log);
         action = KQAction.FromId(rule.Action) ?? throw new KumquatException(Problem.BadData, "Unknown action " + rule.Action);
         // Only files that arrive from now on.
-        foreach (var file in Files()) handled.Add(file);
-        _ = Task.Run(Loop);
+        foreach (var file in Files() ?? []) handled.Add(file);
+        Finished = Task.Run(Loop);
     }
 
-    IEnumerable<string> Files()
+    /// <summary>Null when the folder can't be reached right now, like a network drive that is offline.</summary>
+    List<string>? Files()
     {
-        try { return Directory.GetFiles(rule.Folder).Where(f => FileKinds.Of(f) != FileKind.Other); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+        try { return Directory.GetFiles(rule.Folder).Where(f => FileKinds.Of(f) != FileKind.Other).ToList(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     async Task Loop()
@@ -115,7 +120,10 @@ public sealed class FolderWatcher : IDisposable
         {
             while (await timer.WaitForNextTickAsync(stop.Token))
             {
-                foreach (var file in Files().Where(f => !handled.Contains(f)))
+                if (Files() is not { } files) continue;
+                // A name that went away may come back with a new file: scanners often reuse them.
+                handled.IntersectWith(files);
+                foreach (var file in files.Where(f => !handled.Contains(f)))
                 {
                     // Wait until the size stops changing and nobody is still writing.
                     long size;

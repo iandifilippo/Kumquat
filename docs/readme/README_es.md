@@ -68,7 +68,12 @@ Descarga el instalador de la última versión, lo comprueba con el SHA-256 de Gi
 > [!NOTE]
 > La app de Windows aún no está firmada, así que SmartScreen puede decir *"Windows protegió su PC"*. Pulsa **Más información → Ejecutar de todas formas**.
 
-Kumquat queda junto al reloj. Tiene el mismo anillo, herramientas y comandos, con pocas diferencias: **Quitar fondo** solo recorta fondos lisos, no guarda HEIC y no abre archivos de Keynote, Numbers ni Pages.
+Kumquat queda junto al reloj. Tiene el mismo anillo, herramientas y comandos. En qué se diferencia de la de Mac:
+
+- El vídeo y el audio siempre necesitan FFmpeg, y los archivos DOC y ODT necesitan LibreOffice.
+- **Quitar fondo** solo recorta fondos lisos.
+- No guarda HEIC, ICNS, CAF, PLIST ni ODT, y no abre archivos de Keynote, Numbers ni Pages.
+- Los archivos 7Z, RAR y XZ los abre el propio Windows, así que en Windows 10 puede que algunos no se abran.
 
 ## Cómo se usa
 
@@ -103,7 +108,7 @@ En Mac, ¿sin arrastrar? Kumquat también se abre con:
 | **PDF** | JPG / PNG / TIFF (uno por página) · TXT · Word · Markdown · EPUB · RTF · HTML | **Comprimir** (equilibrado o máximo; Ghostscript² si está) · **Unir** · **Dividir** · **Elegir páginas** · **Marca de agua** · **Numerar** · **Girar** · **Proteger** · **Desbloquear** · **Texto** (OCR) · **Una imagen** (todas las páginas en una imagen larga) |
 | **Documentos** — TXT, Markdown, RTF, Word, HTML, ODT | PDF · DOCX · EPUB · TXT · Markdown · RTF · HTML · ODT | ZIP |
 | **E-books** — EPUB | PDF · DOCX · TXT · HTML · RTF | ZIP |
-| **Hojas de cálculo y datos** — CSV, TSV, XLSX, JSON, JSONL, YAML, PLIST, VCF | XLSX · CSV · JSON · JSONL · YAML · TSV · tabla Markdown · tabla HTML · tabla PDF · PLIST ↔ JSON | ZIP |
+| **Hojas de cálculo y datos** — CSV, TSV, XLSX, JSON, JSONL, PLIST, VCF | XLSX · CSV · JSON · JSONL · YAML · TSV · tabla Markdown · tabla HTML · tabla PDF · PLIST ↔ JSON | ZIP |
 | **Subtítulos** — SRT, VTT, ASS | SRT · VTT · TXT | — |
 | **Vídeo** — MOV, MP4, M4V; WebM, MKV, AVI, FLV…¹ | MP4 · MOV · **GIF** · **M4A** · M4V; MP3 · WebM · MKV · AVI¹ | **Comprimir** · **Silenciar** · **Fotogramas** (a una carpeta) |
 | **Audio** — MP3, WAV, AIFF, M4A, FLAC; OGG, OPUS, WMA…¹ | M4A · WAV · AIFF · FLAC · CAF; MP3 · OGG · OPUS¹ | — |

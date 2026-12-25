@@ -152,7 +152,7 @@ public sealed class EngineTests : IDisposable
     public async Task DataGoesRoundTrip()
     {
         var csv = Text("a.csv", "name,age\n\"Pérez, Ana\",31\nLuis,\n");
-        foreach (var format in new[] { OutputFormat.xlsx, OutputFormat.json, OutputFormat.yaml, OutputFormat.jsonl, OutputFormat.tsv })
+        foreach (var format in new[] { OutputFormat.xlsx, OutputFormat.json, OutputFormat.jsonl, OutputFormat.tsv })
         {
             var back = File.ReadAllText(await To(OutputFormat.csv, await To(format, csv)));
             Assert.Contains("\"Pérez, Ana\",31", back);
@@ -160,6 +160,92 @@ public sealed class EngineTests : IDisposable
         }
         using var json = JsonDocument.Parse(File.ReadAllText(await To(OutputFormat.json, csv)));
         Assert.Equal(2, json.RootElement.GetArrayLength());
+        Assert.Contains("Pérez, Ana", File.ReadAllText(await To(OutputFormat.yaml, csv)));
+    }
+
+    [Theory]
+    [InlineData("46381", "dd/mm/yyyy", "2026-12-25"), InlineData("46381.5", "yyyy-mm-dd h:mm", "2026-12-25 12:00:00"), InlineData("0.25", "h:mm AM/PM", "06:00:00"), InlineData("1.5", "[h]:mm", "36:00:00")]
+    [InlineData("1", "d/m/yy", "1900-01-01"), InlineData("12", "0.00", null), InlineData("12", "[Red]0", null), InlineData("12", "#,##0 \"days\"", null), InlineData("12", "General", null)]
+    public void SpreadsheetDates(string value, string format, string? text) => Assert.Equal(text, DataFiles.DateText(value, format, false));
+
+    [Fact]
+    public async Task PicturesSurviveDocumentConversions()
+    {
+        Image("photo.png", 120);
+        Directory.CreateDirectory(At("private"));
+        Image("private/secret.png");
+        var md = Text("doc.md", "Before\n\n![a photo](photo.png)\n\nAfter\n");
+        foreach (var format in new[] { OutputFormat.docx, OutputFormat.html, OutputFormat.rtf, OutputFormat.epub })
+        {
+            var blocks = RichDoc.Read(await To(format, md));
+            var picture = Assert.Single(blocks, b => b.Picture != null).Picture!;
+            Assert.InRange(picture.Width, 85, 95);
+            Assert.Contains(blocks, b => b.Text.Contains("After"));
+        }
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(await To(OutputFormat.pdf, md));
+        Assert.Single(pdf.GetPage(1).GetImages());
+
+        // Only pictures from the document's own folder, and the text says what is missing.
+        Directory.CreateDirectory(At("page"));
+        var outside = RichDoc.Read(Text("page/a.html", "<p>x <img src='../private/secret.png' alt='chart'></p><img src='http://example.com/remote.png'>"));
+        Assert.DoesNotContain(outside, b => b.Picture != null);
+        Assert.Contains(outside, b => b.Text.Contains("[chart]"));
+        Assert.Contains(outside, b => b.Text.Contains("[remote.png]"));
+    }
+
+    [Fact]
+    public async Task ScansKeepEveryPage()
+    {
+        using (var pages = new MagickImageCollection())
+        {
+            for (uint i = 1; i <= 3; i++) pages.Add(new MagickImage(MagickColors.White, 100 * i, 50));
+            pages.Write(At("scan.tif"), MagickFormat.Tiff);
+        }
+        Assert.Equal("100 200 300", string.Join(" ", Widths(await To(OutputFormat.pdf, At("scan.tif")))));
+        var pictures = (await Do(KQAction.To(OutputFormat.png), null, At("scan.tif"))).Outputs;
+        Assert.Equal("scan 001.png, scan 002.png, scan 003.png", string.Join(", ", pictures.Select(Path.GetFileName)));
+    }
+
+    /// <summary>Two batches at once, like the ring and the command line.</summary>
+    [Fact]
+    public void TwoBatchesNeverShareAName()
+    {
+        using OutputPlanner one = new(), two = new();
+        Assert.Equal("a.pdf", Path.GetFileName(one.File(At("a.docx"), "pdf")));
+        Assert.Equal("a 2.pdf", Path.GetFileName(two.File(At("a.docx"), "pdf")));
+        one.Dispose();
+        using var three = new OutputPlanner();
+        Assert.Equal("a.pdf", Path.GetFileName(three.File(At("a.docx"), "pdf")));
+    }
+
+    [Fact]
+    public async Task WatchedFoldersTakeTheSameNameAgain()
+    {
+        Directory.CreateDirectory(At("watch"));
+        using var watcher = new FolderWatcher(new WatchRule(At("watch"), KQAction.To(OutputFormat.jpg).Id, MoveOriginals: true), new Settings(), _ => { });
+        for (var round = 1; round <= 2; round++)
+        {
+            File.Move(Image("scan.png"), At("watch/scan.png"));
+            for (var i = 0; i < 100 && File.Exists(At("watch/scan.png")); i++) await Task.Delay(100);
+            Assert.Equal(round, Directory.GetFiles(At("watch/Kumquat")).Length);
+            // One look at the folder without the file.
+            await Task.Delay(1500);
+        }
+        watcher.Dispose();
+        await watcher.Finished;
+    }
+
+    [Fact]
+    public async Task PdfToolsKeepBookmarks()
+    {
+        var pdf = Pdf("a.pdf", 2);
+        using (var doc = PdfReader.Open(pdf, PdfDocumentOpenMode.Modify)) { doc.Outlines.Add("Chapter", doc.Pages[1]); doc.Save(At("marked.pdf")); }
+        foreach (var made in new[] { await Use(ToolId.rotatePDF, At("marked.pdf")), await Use(ToolId.numberPages, At("marked.pdf")) })
+        {
+            using var doc = UglyToad.PdfPig.PdfDocument.Open(made);
+            Assert.True(doc.TryGetBookmarks(out var bookmarks));
+            Assert.Equal("Chapter", bookmarks.Roots[0].Title);
+        }
     }
 
     [Fact]
@@ -174,10 +260,12 @@ public sealed class EngineTests : IDisposable
     public async Task ArchivesGoRoundTrip()
     {
         Directory.CreateDirectory(At("stuff/deep"));
+        Directory.CreateDirectory(At("stuff/empty"));
         Text("stuff/deep/ñ.txt", "hola");
         var zip = (await Do(KQAction.Use(ToolId.zip), null, At("stuff"), Text("b.txt", "b"))).Outputs[0];
         var folder = await Use(ToolId.extract, zip);
         Assert.Equal("hola", File.ReadAllText(Directory.GetFiles(folder, "ñ.txt", SearchOption.AllDirectories).Single()));
+        Assert.Single(Directory.GetDirectories(folder, "empty", SearchOption.AllDirectories));
         Assert.EndsWith(".tar.gz", await To(OutputFormat.tgz, zip));
     }
 

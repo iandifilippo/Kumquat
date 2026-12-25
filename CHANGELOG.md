@@ -24,6 +24,8 @@
 **Fixed**
 - Text, Markdown and Word files became a PDF with one endless page. They now get normal pages with margins, and links work
 - Accents broke in HTML files that don't say their encoding
+- Scans with several pages in one TIFF lost all but the first
+- Dates in Excel files came out as numbers
 - PDFs locked with a password gave blank pages; Kumquat now says they are locked
 
 ## 1.0.4 — 2026-10-18

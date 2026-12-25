@@ -75,7 +75,12 @@ It downloads the installer from the latest release, checks it against GitHub's S
 > [!NOTE]
 > The Windows app isn't code-signed yet, so SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway**, or [build it yourself](#build-from-source).
 
-Kumquat sits next to the clock. The Windows app has the same ring, tools and command line, with a few differences: **Remove BG** cuts out plain backgrounds only, it can't save HEIC, and Keynote, Numbers and Pages files aren't supported.
+Kumquat sits next to the clock. The Windows app has the same ring, tools and command line. What is different from the Mac:
+
+- Video and audio always need [FFmpeg](#optional-engines), and DOC and ODT files need LibreOffice.
+- **Remove BG** cuts out plain backgrounds only.
+- It can't save HEIC, ICNS, CAF, PLIST or ODT, and doesn't open Keynote, Numbers or Pages files.
+- 7Z, RAR and XZ archives are opened by Windows itself, so on Windows 10 some of them won't open.
 
 ## How to use
 
@@ -112,7 +117,7 @@ In those cases the ring opens in click mode: click a slice, click the center (or
 | **PDF** | JPG / PNG / TIFF (one per page) · TXT · Word (DOCX) · Markdown · EPUB · RTF · HTML | **Compress** (balanced or strongest; Ghostscript² when installed) · **Merge** · **Split** · **Pick Pages** (keep or reorder) · **Watermark** · **Number** · **Rotate** · **Protect** · **Unlock** · **Get Text** (OCR for scans) · **One Image** (all pages as one tall picture) |
 | **Documents** — TXT, Markdown, RTF, Word (DOC/DOCX), HTML, ODT | PDF · DOCX · EPUB · TXT · Markdown · RTF · HTML · ODT | ZIP |
 | **E-books** — EPUB | PDF · DOCX · TXT · HTML · RTF | ZIP |
-| **Spreadsheets & data** — CSV, TSV, XLSX, JSON, JSONL, YAML, PLIST, VCF | XLSX · CSV · JSON · JSONL · YAML · TSV · Markdown table · HTML table · PDF table · PLIST ↔ JSON | ZIP |
+| **Spreadsheets & data** — CSV, TSV, XLSX, JSON, JSONL, PLIST, VCF | XLSX · CSV · JSON · JSONL · YAML · TSV · Markdown table · HTML table · PDF table · PLIST ↔ JSON | ZIP |
 | **Subtitles** — SRT, VTT, ASS | SRT · VTT · TXT (transcript) | — |
 | **Video** — MOV, MP4, M4V; WebM, MKV, AVI, FLV, WMV…¹ | MP4 · MOV · **GIF** · **M4A** (extract audio) · M4V; MP3 · WebM · MKV · AVI¹ | **Compress** (HEVC 1080p) · **Fit Size**¹ · **Mute** · **Frames** (every frame or N per second, into a folder) |
 | **Audio** — MP3, WAV, AIFF, M4A, FLAC; OGG, OPUS, WMA…¹ | M4A · WAV · AIFF · FLAC · CAF; MP3 · OGG · OPUS¹ | — |
@@ -120,7 +125,7 @@ In those cases the ring opens in click mode: click a slice, click the center (or
 | **Folders, or any mix of files** | — | **ZIP** (images + PDFs can also **Merge** into one PDF) |
 | **Office** — XLS, ODS, Numbers, PPT, PPTX, Keynote, Pages³ | PDF · XLSX · CSV · PPTX | — |
 
-¹ needs [FFmpeg](#optional-engines) (WebP and JPEG XL on the Mac: `brew install webp jpeg-xl`) · ² [Ghostscript](#optional-engines) · ³ [LibreOffice](#optional-engines). Everything else works out of the box.
+¹ needs [FFmpeg](#optional-engines) (WebP and JPEG XL on the Mac: `brew install webp jpeg-xl`) · ² [Ghostscript](#optional-engines) · ³ [LibreOffice](#optional-engines). On Windows, all video and audio needs FFmpeg. Everything else works out of the box.
 
 Every result is saved next to the original (or in a subfolder or a folder you choose), with a fresh name like `Photo 2.jpg` if the name is taken. Notifications tell you what changed: *"2.4 MB → 610 KB · 75% smaller"*, *"PDF → DOCX · 182 KB"* or *"143 words · copied to the clipboard"*. Compressing something that can't get smaller saves nothing and says so.
 

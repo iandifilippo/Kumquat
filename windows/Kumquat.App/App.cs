@@ -28,8 +28,10 @@ sealed class App : Application
         {
             // Asks a running Kumquat to close, then takes back everything the settings can switch on.
             Send(["--quit"]);
+            using var running = new Mutex(false, Name);
+            try { running.WaitOne(15_000); } catch (AbandonedMutexException) { }
             (Integration.OpenAtLogin, Integration.ContextMenu) = (false, false);
-            if (Integration.FastFolders) Integration.FastFolders = false;
+            if (Settings.Current.MadeFoldersFast) Integration.FastFolders = false;
             return 0;
         }
         var files = args.SkipWhile(a => a != "--open").Skip(1).ToList();
@@ -37,6 +39,10 @@ sealed class App : Application
         if (!first) { Send(files); return 0; }
 
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown, ThemeMode = ThemeMode.System };
+        // Buttons and check marks in Kumquat's orange, dark enough for white text on it.
+        foreach (var (key, color) in new[] { ("AccentFillColorDefaultBrush", "#C2410C"), ("AccentFillColorSecondaryBrush", "#D0531F"), ("AccentFillColorTertiaryBrush", "#DB6A3B") })
+            app.Resources[key] = new SolidColorBrush(Theme.ColorOf(color));
+        app.Resources["TextOnAccentFillColorPrimaryBrush"] = Brushes.White;
         Loc.Use(Settings.Current.Language);
         if (args is ["--screenshots", var folder, ..])
         {
@@ -55,10 +61,16 @@ sealed class App : Application
             _ = Listen();
             RestartWatchers();
             _ = Updates.Loop();
-            if (files.Count > 0) RingWindow.Instance.OpenForClick(files);
+            if (files.Count > 0) Gather(files);
             else if (!Settings.Current.Onboarded) new WelcomeWindow().Show();
         };
-        app.Exit += (_, _) => { Tray?.Dispose(); foreach (var w in watchers) w.Dispose(); };
+        app.Exit += (_, _) =>
+        {
+            Tray?.Dispose();
+            foreach (var w in watchers) w.Dispose();
+            Runner.StopAll();
+            Task.WaitAll([.. watchers.Select(w => w.Finished)], 3000);
+        };
         return app.Run();
     }
 
@@ -67,24 +79,36 @@ sealed class App : Application
         try
         {
             using var pipe = new NamedPipeClientStream(".", Name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-            pipe.Connect(files is ["--quit"] ? 300 : 3000);
+            pipe.Connect(files is ["--quit"] ? 1000 : 10_000);
             pipe.Write(JsonSerializer.SerializeToUtf8Bytes(files.Select(f => f == "--quit" ? f : Path.GetFullPath(f))));
         }
         catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { }
     }
 
+    static readonly List<string> waiting = [];
+    static DispatcherTimer? gather;
+
     /// <summary>Explorer starts Kumquat once per selected file; they are gathered into one ring.</summary>
+    static void Gather(List<string> more)
+    {
+        waiting.AddRange(more);
+        if (gather == null)
+        {
+            gather = new() { Interval = TimeSpan.FromMilliseconds(350) };
+            gather.Tick += (_, _) =>
+            {
+                gather.Stop();
+                var files = waiting.Where(Path.Exists).Distinct().ToList();
+                waiting.Clear();
+                if (files.Count > 0) RingWindow.Instance.OpenForClick(files); else SettingsWindow.Open();
+            };
+        }
+        gather.Stop();
+        gather.Start();
+    }
+
     static async Task Listen()
     {
-        var waiting = new List<string>();
-        var gather = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-        gather.Tick += (_, _) =>
-        {
-            gather.Stop();
-            var files = waiting.Where(Path.Exists).Distinct().ToList();
-            waiting.Clear();
-            if (files.Count > 0) RingWindow.Instance.OpenForClick(files); else SettingsWindow.Open();
-        };
         while (true)
         {
             try
@@ -94,10 +118,8 @@ sealed class App : Application
                 if (await JsonSerializer.DeserializeAsync<List<string>>(pipe) is { } files)
                 {
                     if (files is ["--quit"]) { Current.Shutdown(); return; }
-                    waiting.AddRange(files);
+                    Gather(files);
                 }
-                gather.Stop();
-                gather.Start();
             }
             catch (Exception e) when (e is IOException or JsonException) { await Task.Delay(200); }
         }
@@ -222,12 +244,12 @@ static class Screenshots
             element.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
             element.Arrange(new(element.DesiredSize));
             element.UpdateLayout();
-            Png(element, element.DesiredSize, name);
+            Png(element.DesiredSize, name, element);
         }
-        void Png(Visual visual, Size size, string name)
+        void Png(Size size, string name, params Visual[] layers)
         {
             var bitmap = new RenderTargetBitmap((int)Math.Ceiling(size.Width * 2), (int)Math.Ceiling(size.Height * 2), 192, 192, PixelFormats.Pbgra32);
-            bitmap.Render(visual);
+            foreach (var layer in layers) bitmap.Render(layer);
             var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(bitmap) } };
             using var file = File.Create(Path.Combine(folder, name + ".png"));
             png.Save(file);
@@ -238,16 +260,10 @@ static class Screenshots
             window.Show();
             // Lets layout, styles and images settle.
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-            if (window.Content is FrameworkElement content)
-            {
-                var backed = new DrawingVisual();
-                using (var dc = backed.RenderOpen())
-                {
-                    if (window is not Toast) dc.DrawRectangle(Theme.Solid(255, 243), null, new(content.RenderSize));
-                    dc.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None }, null, new(content.RenderSize));
-                }
-                Png(backed, content.RenderSize, name);
-            }
+            var root = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
+            var back = new DrawingVisual();
+            if (window is not Toast) using (var dc = back.RenderOpen()) dc.DrawRectangle(Theme.Solid(255, 243), null, new(root.RenderSize));
+            Png(root.RenderSize, name, back, root);
             window.Close();
         }
 

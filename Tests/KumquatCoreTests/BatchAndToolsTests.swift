@@ -183,6 +183,32 @@ final class BatchAndToolsTests: XCTestCase {
         XCTAssertTrue(text.contains("Título") && text.contains("Ñandú"), text)
     }
 
+    func testSpreadsheetDates() {
+        let date = { DataFiles.dateText($0, format: $1, from1904: false) }
+        XCTAssertEqual(date("46381", "dd/mm/yyyy"), "2026-12-25")
+        XCTAssertEqual(date("46381.5", "yyyy-mm-dd h:mm"), "2026-12-25 12:00:00")
+        XCTAssertEqual(date("0.25", "h:mm AM/PM"), "06:00:00")
+        XCTAssertEqual(date("1.5", "[h]:mm"), "36:00:00")
+        XCTAssertEqual(date("1", "d/m/yy"), "1900-01-01")
+        for format in ["0.00", "[Red]0", "#,##0 \"days\"", "General"] { XCTAssertNil(date("12", format), format) }
+        XCTAssertEqual(DataFiles.dateText("0", format: "yyyy-mm-dd", from1904: true), "1904-01-01")
+    }
+
+    func testScansKeepEveryPage() async throws {
+        let scan = dir.appendingPathComponent("scan.tif")
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(scan as CFURL, "public.tiff" as CFString, 3, nil))
+        for width in [100, 200, 300] {
+            let context = try XCTUnwrap(CGContext(data: nil, width: width, height: 50, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let pdf = try await Engine().run(.convert(.pdf), on: [scan]).outputs[0]
+        XCTAssertEqual(PDFDocument(url: pdf)?.pageCount, 3)
+        let pictures = try await Engine().run(.convert(.jpg), on: [scan]).outputs
+        XCTAssertEqual(pictures.map(\.lastPathComponent), ["scan 001.jpg", "scan 002.jpg", "scan 003.jpg"])
+        XCTAssertEqual(try pictures.map { try Images.load($0).image.width }, [100, 200, 300])
+    }
+
     func testLockedPDFs() async throws {
         let source = try pdf("doc.pdf", pages: 2)
         let locked = try await Engine().run(.tool(.protect), on: [source], parameters: .password("secret")).outputs[0]

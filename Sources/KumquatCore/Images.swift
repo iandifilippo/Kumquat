@@ -7,12 +7,18 @@ import UniformTypeIdentifiers
 
 /// Image reading, writing and editing built on ImageIO and Core Image.
 public enum Images {
-    /// Decodes the first frame upright (EXIF orientation applied) with its metadata.
-    public static func load(_ url: URL) throws -> (image: CGImage, properties: [CFString: Any]) {
+    /// How many pages a scan has; every other picture counts as one.
+    public static func pageCount(_ url: URL) -> Int {
+        guard ["tif", "tiff"].contains(url.pathExtension.lowercased()), let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return 1 }
+        return max(1, CGImageSourceGetCount(source))
+    }
+
+    /// Decodes the first frame, or one page of a TIFF, upright (EXIF orientation applied) with its metadata.
+    public static func load(_ url: URL, page: Int = 0) throws -> (image: CGImage, properties: [CFString: Any]) {
         if url.pathExtension.lowercased() == "svg" { return (try loadSVG(url), [:]) }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              CGImageSourceGetCount(source) > 0 else { throw KumquatError.unreadable(url) }
-        var props = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
+              CGImageSourceGetCount(source) > page else { throw KumquatError.unreadable(url) }
+        var props = (CGImageSourceCopyPropertiesAtIndex(source, page, nil) as? [CFString: Any]) ?? [:]
         let w = props[kCGImagePropertyPixelWidth] as? Int ?? 0
         let h = props[kCGImagePropertyPixelHeight] as? Int ?? 0
         let options: [CFString: Any] = [
@@ -21,7 +27,7 @@ public enum Images {
             kCGImageSourceThumbnailMaxPixelSize: max(w, h, 1),
             kCGImageSourceShouldCacheImmediately: true,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, page, options as CFDictionary) else {
             throw KumquatError.unreadable(url)
         }
         // The pixels are now upright, so the orientation tag must be reset.

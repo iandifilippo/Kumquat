@@ -230,6 +230,11 @@ public static partial class DataFiles
         var id = (string?)Load("xl/workbook.xml")?.Descendants(S + "sheet").FirstOrDefault()?.Attribute(R + "id");
         var target = (string?)Load("xl/_rels/workbook.xml.rels")?.Root!.Elements().FirstOrDefault(r => (string?)r.Attribute("Id") == id)?.Attribute("Target") ?? "worksheets/sheet1.xml";
         var sheet = Load(target.StartsWith('/') ? target[1..] : "xl/" + target) ?? throw new KumquatException(Problem.Unreadable, path);
+        // Excel stores dates as numbers of days; only the cell's style says that it is a date.
+        var styles = Load("xl/styles.xml")?.Root;
+        var codes = styles?.Element(S + "numFmts")?.Elements(S + "numFmt").ToDictionary(f => (int)f.Attribute("numFmtId")!, f => (string?)f.Attribute("formatCode") ?? "") ?? [];
+        var formats = styles?.Element(S + "cellXfs")?.Elements(S + "xf").Select(x => (int?)x.Attribute("numFmtId") is { } n ? codes.GetValueOrDefault(n) ?? BuiltInDate(n) : null).ToList() ?? [];
+        var from1904 = (string?)Load("xl/workbook.xml")?.Descendants(S + "workbookPr").FirstOrDefault()?.Attribute("date1904") is "1" or "true";
         var cells = new SortedDictionary<int, SortedDictionary<int, string>>();
         int row = -1;
         foreach (var r in sheet.Descendants(S + "row"))
@@ -245,6 +250,7 @@ public static partial class DataFiles
                     "s" => int.TryParse(value, out var i) && i < shared.Count ? shared[i] : "",
                     "inlineStr" => Text(c),
                     "b" => value == "1" ? "TRUE" : "FALSE",
+                    null or "n" when (int?)c.Attribute("s") is { } style && style < formats.Count && formats[style] is { } format => DateText(value, format, from1904) ?? value,
                     _ => value,
                 };
                 if (text.Length == 0) continue;
@@ -255,6 +261,31 @@ public static partial class DataFiles
         if (cells.Count == 0) return [];
         var width = cells.Values.Max(l => l.Keys.Max()) + 1;
         return cells.Values.Select(l => Enumerable.Range(0, width).Select(i => l.GetValueOrDefault(i, "")).ToList()).ToList();
+    }
+
+    /// <summary>What Excel's own date styles look like; they have a number instead of a code.</summary>
+    static string? BuiltInDate(int id) => id switch
+    {
+        >= 14 and <= 17 or >= 27 and <= 31 or 36 or >= 50 and <= 54 or 57 or 58 => "yyyy-mm-dd",
+        >= 18 and <= 21 or >= 32 and <= 35 or 55 or 56 or >= 45 and <= 47 => "h:mm:ss",
+        22 => "yyyy-mm-dd h:mm",
+        _ => null,
+    };
+
+    /// <summary>A date as 2026-12-25, with the time if the style shows it; null when the style isn't for dates.</summary>
+    internal static string? DateText(string value, string format, bool from1904)
+    {
+        // Quoted words, escaped characters, and colors or locales in brackets aren't date letters; [h] is.
+        var code = Regex.Replace(format.Split(';')[0], "\"[^\"]*\"|\\\\.|_.|\\*.|\\[(?!h+\\]|m+\\]|s+\\])[^\\]]*\\]", "", RegexOptions.IgnoreCase).ToLowerInvariant();
+        if (code.Contains("general")) return null;
+        var time = code.Contains('h') || code.Contains('s');
+        var day = code.Contains('y') || code.Contains('d') || code.Contains('m') && !time;
+        if (!(time || day) || !double.TryParse(value, CultureInfo.InvariantCulture, out var days) || days is < 0 or > 2_950_000) return null;
+        var span = TimeSpan.FromSeconds(Math.Round(days * 86400));
+        if (!day) return $"{(int)span.TotalHours:00}:{span.Minutes:00}:{span.Seconds:00}";
+        // Excel believes that 1900 was a leap year, so its first two months are one day off.
+        var date = (from1904 ? new DateTime(1904, 1, 1) : new DateTime(1899, 12, days < 60 ? 31 : 30)) + span;
+        return date.ToString(time ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
     internal static void WriteXlsx(List<List<string>> table, string path)

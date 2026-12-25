@@ -13,9 +13,10 @@ public static class Pdfs
 {
     static Pdfs() => PdfSharp.Fonts.GlobalFontSettings.UseWindowsFontsUnderWindows = true;
 
-    static PdfDocument Open(string path, string? password = null)
+    /// <summary>"Import" is for taking pages out; "Modify" keeps bookmarks, forms and everything else in the file.</summary>
+    static PdfDocument Open(string path, string? password = null, PdfDocumentOpenMode mode = PdfDocumentOpenMode.Import)
     {
-        try { return password == null ? PdfReader.Open(path, PdfDocumentOpenMode.Import) : PdfReader.Open(path, password, PdfDocumentOpenMode.Import); }
+        try { return password == null ? PdfReader.Open(path, mode) : PdfReader.Open(path, password, mode); }
         catch (PdfReaderException e) when (e.Message.Contains("password", StringComparison.OrdinalIgnoreCase))
         {
             throw new KumquatException(password == null ? Problem.Locked : Problem.WrongPassword, path);
@@ -29,36 +30,48 @@ public static class Pdfs
         return doc.PageCount;
     }
 
-    static void Save(string source, string output, IEnumerable<int> pages, Action<PdfPage>? edit = null, string? openWith = null, string? protectWith = null)
+    static void Take(PdfDocument from, IEnumerable<int> pages, string output)
     {
-        using var doc = Open(source, openWith);
         using var result = new PdfDocument();
-        foreach (var i in pages) { var page = result.AddPage(doc.Pages[i]); edit?.Invoke(page); }
-        if (protectWith != null)
-        {
-            result.SecurityHandler.SetEncryptionToV5();
-            result.SecuritySettings.UserPassword = protectWith;
-            result.SecuritySettings.OwnerPassword = protectWith;
-        }
+        foreach (var i in pages) result.AddPage(from.Pages[i]);
         result.Save(output);
     }
 
-    static IEnumerable<int> All(string path, string? password = null)
+    public static void Rotate(string input, string output)
     {
-        using var doc = Open(path, password);
-        return Enumerable.Range(0, doc.PageCount);
+        using var doc = Open(input, mode: PdfDocumentOpenMode.Modify);
+        foreach (var page in doc.Pages) page.Rotate = (page.Rotate + 90) % 360;
+        doc.Save(output);
     }
 
-    public static void Rotate(string input, string output) => Save(input, output, All(input), p => p.Rotate = (p.Rotate + 90) % 360);
-    public static void Protect(string input, string output, string password) => Save(input, output, All(input), protectWith: password);
-    public static void Unlock(string input, string output, string password) => Save(input, output, All(input, password), openWith: password);
+    public static void Protect(string input, string output, string password)
+    {
+        using var doc = Open(input, mode: PdfDocumentOpenMode.Modify);
+        doc.SecurityHandler.SetEncryptionToV5();
+        doc.SecuritySettings.UserPassword = password;
+        doc.SecuritySettings.OwnerPassword = password;
+        doc.Save(output);
+    }
+
+    public static void Unlock(string input, string output, string password)
+    {
+        // Says whether the password is right, whichever of the two a PDF can have it is.
+        using var pages = Open(input, password);
+        PdfDocument whole;
+        try { whole = PdfReader.Open(input, password, PdfDocumentOpenMode.Modify); }
+        // With the password for reading only, the pages are what can be saved.
+        catch (PdfReaderException) { Take(pages, Enumerable.Range(0, pages.PageCount), output); return; }
+        using (whole)
+        {
+            whole.SecurityHandler.SetEncryptionToNoneAndResetPasswords();
+            whole.Save(output);
+        }
+    }
 
     /// <summary>Draws on top of every page, upright even when the page is stored rotated.</summary>
     static void Stamp(string input, string output, Action<XGraphics, double, double, int, int> draw)
     {
-        using var doc = Open(input);
-        using var result = new PdfDocument();
-        for (var i = 0; i < doc.PageCount; i++) result.AddPage(doc.Pages[i]);
+        using var result = Open(input, mode: PdfDocumentOpenMode.Modify);
         for (var i = 0; i < result.PageCount; i++)
         {
             var page = result.Pages[i];
@@ -93,19 +106,21 @@ public static class Pdfs
 
     public static int KeepPages(string input, string output, string spec)
     {
-        var count = PageCount(input);
-        var pages = PageRange.Parse(spec, count) ?? throw new KumquatException(Problem.BadData, $"Pages should look like 1-3, 5 (this PDF has {count}).");
-        Save(input, output, pages);
+        using var doc = Open(input);
+        var pages = PageRange.Parse(spec, doc.PageCount) ?? throw new KumquatException(Problem.BadData, $"Pages should look like 1-3, 5 (this PDF has {doc.PageCount}).");
+        Take(doc, pages, output);
         return pages.Count;
     }
 
-    public static List<string> Split(string input, OutputPlanner planner)
+    public static List<string> Split(string input, OutputPlanner planner, CancellationToken cancel)
     {
         var outputs = new List<string>();
-        foreach (var i in All(input))
+        using var doc = Open(input);
+        for (var i = 0; i < doc.PageCount; i++)
         {
+            cancel.ThrowIfCancellationRequested();
             var output = planner.File(input, "pdf", tool: ToolId.split, extra: $"{i + 1}");
-            Save(input, output, [i]);
+            Take(doc, [i], output);
             outputs.Add(output);
         }
         return outputs;
@@ -120,8 +135,12 @@ public static class Pdfs
             cancel.ThrowIfCancellationRequested();
             if (FileKinds.Of(file) == FileKind.Image)
             {
-                using var image = Images.Load(file);
-                AddImage(result, image, image.Width, image.Height, 92);
+                for (int i = 0, count = Images.PageCount(file); i < count; i++)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    using var image = Images.Load(file, i);
+                    AddImage(result, image, image.Width, image.Height, 92);
+                }
                 continue;
             }
             using var doc = Open(file);
@@ -218,12 +237,10 @@ public static class Pdfs
         if (!strong)
         {
             // Rewriting drops unused objects and packs the rest; text stays selectable.
-            using var doc = Open(input);
-            using var result = new PdfDocument();
-            result.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
-            result.Options.CompressContentStreams = true;
-            for (var i = 0; i < doc.PageCount; i++) result.AddPage(doc.Pages[i]);
-            result.Save(output);
+            using var doc = Open(input, mode: PdfDocumentOpenMode.Modify);
+            doc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+            doc.Options.CompressContentStreams = true;
+            doc.Save(output);
             return;
         }
         using var pictures = new PdfDocument();

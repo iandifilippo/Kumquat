@@ -30,6 +30,25 @@ struct Entry {
     path: PathBuf,
     size: u64,
     is_dir: bool,
+    /// Only a placeholder is on this computer; reading it would download the rest (OneDrive, iCloud).
+    online: bool,
+}
+
+#[cfg(windows)]
+fn is_online(m: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // RECALL_ON_DATA_ACCESS, RECALL_ON_OPEN and OFFLINE.
+    m.file_attributes() & (0x40_0000 | 0x4_0000 | 0x1000) != 0
+}
+#[cfg(target_os = "macos")]
+fn is_online(m: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    // SF_DATALESS
+    m.st_flags() & 0x4000_0000 != 0
+}
+#[cfg(not(any(windows, target_os = "macos")))]
+fn is_online(_: &std::fs::Metadata) -> bool {
+    false
 }
 
 struct Options {
@@ -168,8 +187,8 @@ fn walk<T: Send>(folder: &Path, all: bool, keep: impl Fn(Entry) -> Option<T> + S
                     return WalkState::Continue;
                 }
                 let is_dir = kind.is_some_and(|k| k.is_dir());
-                let size = if is_dir { 0 } else { entry.metadata().map_or(0, |m| m.len()) };
-                if let Some(item) = keep(Entry { path: entry.into_path(), size, is_dir }) {
+                let (size, online) = if is_dir { (0, false) } else { entry.metadata().map_or((0, false), |m| (m.len(), is_online(&m))) };
+                if let Some(item) = keep(Entry { path: entry.into_path(), size, is_dir, online }) {
                     // Only fails if the collector is gone, and it lives until every sender is dropped.
                     let _ = sender.send(item);
                 }
@@ -321,7 +340,21 @@ fn regroup(groups: Vec<(u64, Vec<PathBuf>)>, whole: bool, unread: &AtomicUsize) 
 
 fn duplicates(folder: &Path, o: &Options) -> (Vec<(u64, Vec<PathBuf>)>, usize) {
     let min = o.min;
-    let (files, unread) = walk(folder, o.all, |e| (!e.is_dir && e.size >= min).then_some((e.size, e.path)));
+    let online = AtomicUsize::new(0);
+    let (files, unread) = walk(folder, o.all, |e| {
+        if e.is_dir || e.size < min {
+            return None;
+        }
+        if e.online {
+            online.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        Some((e.size, e.path))
+    });
+    let online = online.into_inner();
+    if online > 0 {
+        eprintln!("{online} files are only online and were skipped, so nothing is downloaded.");
+    }
     let unread = AtomicUsize::new(unread);
     // Only files of the same size can be equal, so most are never opened.
     let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();

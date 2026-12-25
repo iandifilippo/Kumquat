@@ -351,7 +351,43 @@ public enum DataFiles {
               let data = try? Data(contentsOf: xl.appendingPathComponent("worksheets").appendingPathComponent(first)) else {
             throw KumquatError.unreadable(url)
         }
-        return SheetParser.parse(data, shared: shared)
+        // Excel stores dates as numbers of days; only the cell's style says that it is a date.
+        let formats = (try? Data(contentsOf: xl.appendingPathComponent("styles.xml"))).map(StylesParser.parse) ?? []
+        let workbook = (try? String(contentsOf: xl.appendingPathComponent("workbook.xml"), encoding: .utf8)) ?? ""
+        let from1904 = workbook.range(of: #"date1904="(1|true)""#, options: .regularExpression) != nil
+        return SheetParser.parse(data, shared: shared, formats: formats, from1904: from1904)
+    }
+
+    /// What Excel's own date styles look like; they have a number instead of a code.
+    static func builtInDate(_ id: Int) -> String? {
+        switch id {
+        case 14...17, 27...31, 36, 50...54, 57, 58: return "yyyy-mm-dd"
+        case 18...21, 32...35, 45...47, 55, 56: return "h:mm:ss"
+        case 22: return "yyyy-mm-dd h:mm"
+        default: return nil
+        }
+    }
+
+    /// A date as 2026-12-25, with the time if the style shows it; nil when the style isn't for dates.
+    static func dateText(_ value: String, format: String, from1904: Bool) -> String? {
+        // Quoted words, escaped characters, and colors or locales in brackets aren't date letters; [h] is.
+        let code = (format.components(separatedBy: ";").first ?? "").lowercased()
+            .replacingOccurrences(of: #""[^"]*"|\\.|_.|\*.|\[(?!h+\]|m+\]|s+\])[^\]]*\]"#, with: "", options: .regularExpression)
+        guard !code.contains("general") else { return nil }
+        let time = code.contains("h") || code.contains("s")
+        let day = code.contains("y") || code.contains("d") || (code.contains("m") && !time)
+        guard time || day, let days = Double(value), days >= 0, days < 2_950_000 else { return nil }
+        let seconds = Int((days * 86400).rounded())
+        let clock = { (hours: Int) in String(format: "%02d:%02d:%02d", hours, seconds / 60 % 60, seconds % 60) }
+        guard day else { return clock(seconds / 3600) }
+        // Days from 1970 back to Excel's day zero. It believes that 1900 was a leap year, so its first two months are one day off.
+        let start = from1904 ? -24107 : days < 60 ? -25568 : -25569
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let date = formatter.string(from: Date(timeIntervalSince1970: Double((start + seconds / 86400) * 86400)))
+        return time ? date + " " + clock(seconds / 3600 % 24) : date
     }
 
     public static func writeXLSX(_ table: Table, to url: URL) async throws {
@@ -458,16 +494,51 @@ private final class SharedStringsParser: NSObject, XMLParserDelegate {
     }
 }
 
+/// Reads the number format of every cell style in xl/styles.xml; nil for those that aren't dates by themselves.
+private final class StylesParser: NSObject, XMLParserDelegate {
+    private var formats: [String?] = []
+    private var codes: [Int: String] = [:]
+    private var inCells = false
+
+    static func parse(_ data: Data) -> [String?] {
+        let p = StylesParser()
+        let parser = XMLParser(data: data)
+        parser.delegate = p
+        parser.parse()
+        return p.formats
+    }
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes a: [String: String] = [:]) {
+        let id = Int(a["numFmtId"] ?? "") ?? 0
+        switch name {
+        case "numFmt": codes[id] = a["formatCode"]
+        case "cellXfs": inCells = true
+        case "xf" where inCells: formats.append(codes[id] ?? DataFiles.builtInDate(id))
+        default: break
+        }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        if name == "cellXfs" { inCells = false }
+    }
+}
+
 /// Reads one worksheet into rows, filling gaps for empty cells.
 private final class SheetParser: NSObject, XMLParserDelegate {
     var rows: [Int: [Int: String]] = [:]
     private let shared: [String]
-    private var row = 0, col = 0, type = "", value = "", inValue = false, autoCol = 0
+    private let formats: [String?]
+    private let from1904: Bool
+    private var row = 0, col = 0, style = 0, type = "", value = "", inValue = false, autoCol = 0
 
-    init(shared: [String]) { self.shared = shared }
+    init(shared: [String], formats: [String?], from1904: Bool) {
+        self.shared = shared
+        self.formats = formats
+        self.from1904 = from1904
+    }
 
-    static func parse(_ data: Data, shared: [String]) -> DataFiles.Table {
-        let p = SheetParser(shared: shared)
+    static func parse(_ data: Data, shared: [String], formats: [String?], from1904: Bool) -> DataFiles.Table {
+        let p = SheetParser(shared: shared, formats: formats, from1904: from1904)
         let parser = XMLParser(data: data)
         parser.delegate = p
         parser.parse()
@@ -486,6 +557,7 @@ private final class SheetParser: NSObject, XMLParserDelegate {
             col = a["r"].map(DataFiles.columnIndex) ?? autoCol
             autoCol = col + 1
             type = a["t"] ?? ""
+            style = Int(a["s"] ?? "") ?? -1
             value = ""
         case "v", "t": inValue = true
         default: break
@@ -503,6 +575,9 @@ private final class SheetParser: NSObject, XMLParserDelegate {
             var text = value
             if type == "s", let i = Int(value), shared.indices.contains(i) { text = shared[i] }
             if type == "b" { text = value == "1" ? "TRUE" : "FALSE" }
+            if type.isEmpty || type == "n", formats.indices.contains(style), let format = formats[style] {
+                text = DataFiles.dateText(value, format: format, from1904: from1904) ?? value
+            }
             if !text.isEmpty { rows[row, default: [:]][col] = text }
         default: break
         }

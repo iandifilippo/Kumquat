@@ -305,6 +305,12 @@ sealed class RingWindow : Window
     public void OpenForClick(IReadOnlyList<string> files)
     {
         if (IsBusy || files.Count == 0) return;
+        // Explorer sends a selection file by file; late ones join those the ring already shows.
+        if (IsOpen && clickMode)
+        {
+            if (LoadFiles([.. view.Files.Union(files, StringComparer.OrdinalIgnoreCase)])) view.InvalidateVisual();
+            return;
+        }
         clickMode = true;
         generation++;
         if (!LoadFiles(files)) return;
@@ -382,14 +388,21 @@ sealed class RingWindow : Window
     {
         if (index < 0 || index >= view.Items.Count || IsBusy) return;
         var action = view.Items[index];
-        generation++;
+        var mine = ++generation;
         view.Chosen = index;
         if (action.NeedsEditor) { Close(100); Runner.Start(action, files); return; }
         view.Progress = -1;
         spin.Start();
         view.InvalidateVisual();
-        Runner.Start(action, files, p => view.Progress = p, ok =>
+        // Long work goes on in the notification, so the ring doesn't cover the screen.
+        var longWork = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        longWork.Tick += (_, _) => { longWork.Stop(); if (mine == generation) Close(0); };
+        longWork.Start();
+        // By the time these are called the ring may have closed, or show other files.
+        Runner.Start(action, files, p => { if (mine == generation) view.Progress = p; }, ok =>
         {
+            longWork.Stop();
+            if (mine != generation) return;
             view.Finished = ok;
             view.InvalidateVisual();
             Close(ok ? 700 : 1000);

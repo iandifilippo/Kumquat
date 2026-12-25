@@ -34,8 +34,34 @@ sealed class SettingsWindow : Window
     }
 
     internal void Select(int index) => menu.SelectedIndex = index;
-    void Fill() => menu.ItemsSource = pages.Select(p => PageTitle(p.Name)).ToList();
+    void Fill()
+    {
+        // Segoe icons: settings, colour, grid, save, sliders, lightning, puzzle, info.
+        const string icons = "\uE713\uE790\uF0E2\uE74E\uE9E9\uE945\uEA86\uE946";
+        menu.ItemsSource = pages.Select((p, i) =>
+        {
+            var name = PageTitle(p.Name);
+            var item = new ListBoxItem { Content = Ui.Row(12, new TextBlock { Text = icons[i].ToString(), FontFamily = Glyphs.Font, FontSize = 16, Foreground = Theme.Current.Brush, Width = 18 }, Ui.Text(name)), Style = MenuItem };
+            System.Windows.Automation.AutomationProperties.SetName(item, name);
+            return item;
+        }).ToList();
+    }
     void Reload() { var i = menu.SelectedIndex; Fill(); menu.SelectedIndex = i; page.Content = pages[i].Make(); }
+
+    static readonly Style MenuItem = MakeMenuItem();
+    static Style MakeMenuItem()
+    {
+        var back = new FrameworkElementFactory(typeof(Border), "back");
+        back.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        back.SetValue(Border.PaddingProperty, new Thickness(12, 10, 12, 10));
+        back.SetValue(Border.MarginProperty, new Thickness(0, 1, 0, 1));
+        back.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        back.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+        var template = new ControlTemplate(typeof(ListBoxItem)) { VisualTree = back };
+        template.Triggers.Add(new Trigger { Property = UIElement.IsMouseOverProperty, Value = true, Setters = { new Setter(Border.BackgroundProperty, Theme.Solid(20, 128), "back") } });
+        template.Triggers.Add(new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true, Setters = { new Setter(Border.BackgroundProperty, Theme.Solid(45, 128), "back") } });
+        return new Style(typeof(ListBoxItem)) { Setters = { new Setter(Control.TemplateProperty, template) } };
+    }
 
     // Listed here so scripts/check-translations.py sees every name.
     static string PageTitle(string name) => name switch
@@ -46,7 +72,7 @@ sealed class SettingsWindow : Window
 
     static UIElement Section(string? title, params UIElement[] rows)
     {
-        var card = new Border { CornerRadius = new(8), Padding = new(16), BorderThickness = new(1), BorderBrush = Theme.Solid(50, 128), Background = Theme.Solid(12, 128), Child = Ui.Stack(12, rows), Margin = new(0, 6, 0, 16) };
+        var card = new Border { CornerRadius = new(8), Padding = new(16), BorderThickness = new(1), BorderBrush = Theme.Solid(40, 128), Background = Theme.Solid(Native.SystemIsDark ? (byte)14 : (byte)170, 255), Child = Ui.Stack(12, rows), Margin = new(0, 6, 0, 16) };
         return title == null ? card : Ui.Stack(0, Ui.Text(title, 14, bold: true), card);
     }
 
@@ -222,6 +248,7 @@ sealed class WelcomeWindow : Window
     public WelcomeWindow()
     {
         (Title, Width, Height, ResizeMode, WindowStartupLocation, Icon) = ("Kumquat", 600, 700, ResizeMode.NoResize, WindowStartupLocation.CenterScreen, App.Icon);
+        SizeToContent = SizeToContent.Height;
         var s = Settings.Current;
         var ring = new RingView { ShowsHint = false, LayoutTransform = new ScaleTransform(230 / s.RingSize, 230 / s.RingSize), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         ring.Load([@"C:\sample.heic"]);

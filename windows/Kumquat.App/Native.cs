@@ -28,6 +28,21 @@ static partial class Native
     [LibraryImport("user32.dll")] public static partial nint GetForegroundWindow();
     [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)] private static partial nint FindWindowEx(nint parent, nint after, string type, string? title);
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SHFILEOPSTRUCT { public nint Window; public uint Function; public string From; public string? To; public ushort Flags; public int Aborted; public nint Names; public string? Title; }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref SHFILEOPSTRUCT operation);
+
+    /// <summary>
+    /// Moves a file or folder to the Recycle Bin. Where there is none (USB sticks, network folders) Windows asks
+    /// before deleting it for good. False if it is still there.
+    /// </summary>
+    public static bool Recycle(string path)
+    {
+        // Delete; allow undo, don't ask about normal deletes, no progress window, but do warn when it would be permanent.
+        var operation = new SHFILEOPSTRUCT { Function = 3, From = Path.GetFullPath(path) + "\0\0", Flags = 0x40 | 0x10 | 0x4 | 0x4000 };
+        return SHFileOperationW(ref operation) == 0 && operation.Aborted == 0 && !Path.Exists(path);
+    }
+
     static bool Down(int key) => GetAsyncKeyState(key) < 0;
 
     /// <summary>The button people drag with, also when left and right are swapped.</summary>
@@ -145,6 +160,9 @@ static class Integration
         get => Registry.CurrentUser.OpenSubKey(FolderTypeKey)?.GetValue("FolderType") as string == "NotSpecified";
         set
         {
+            if (value == FastFolders) return;
+            Settings.Current.MadeFoldersFast = value;
+            Settings.Current.Save();
             using var key = Registry.CurrentUser.CreateSubKey(FolderTypeKey);
             if (value) key.SetValue("FolderType", "NotSpecified"); else key.DeleteValue("FolderType", false);
         }

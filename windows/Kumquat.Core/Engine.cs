@@ -10,10 +10,11 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
     public async Task<ActionOutcome> Run(KQAction action, IReadOnlyList<string> files, ToolParameters? parameters = null, Action<int, int>? progress = null, CancellationToken cancel = default)
     {
         if (files.Count == 0) throw new KumquatException(Problem.BadData, "No files were given.");
-        var batch = planner.Fresh();
-        var input = files.Sum(Size);
+        using var batch = planner.Fresh();
         try
         {
+            // Off the caller's thread: a big folder takes a while to add up.
+            var input = await Task.Run(() => files.Sum(f => Size(f, cancel)), cancel);
             var kinds = files.Select(FileKinds.Of).ToHashSet();
             if (IsGroup(action, files))
             {
@@ -43,7 +44,7 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
             var failures = results.Select((r, i) => (r.Error, File: files[i])).Where(r => r.Error != null && !Unchanged(r.Error)).Select(r => new Failure(r.File, r.Error!)).ToList();
             if (outputs.Count == 0 && (failures.FirstOrDefault()?.Error ?? results.FirstOrDefault(r => r.Error != null).Error) is { } error)
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
-            return new(outputs, input, outputs.Sum(Size), files.Count == 1 ? results[0].Detail : null, failures);
+            return new(outputs, input, outputs.Sum(o => Size(o)), files.Count == 1 ? results[0].Detail : null, failures);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { throw new KumquatException(Problem.Cancelled); }
     }
@@ -61,8 +62,8 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
         catch { mine.Discard(); throw; }
     }
 
-    static long Size(string path) => File.Exists(path) ? new FileInfo(path).Length
-        : Directory.Exists(path) ? new DirectoryInfo(path).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true }).Sum(f => f.Length) : 0;
+    static long Size(string path, CancellationToken cancel = default) => File.Exists(path) ? new FileInfo(path).Length
+        : Directory.Exists(path) ? Archives.Walk(new DirectoryInfo(path)).OfType<FileInfo>().Sum(f => { cancel.ThrowIfCancellationRequested(); return f.Length; }) : 0;
 
     static Task<string> Group(KQAction action, IReadOnlyList<string> files, HashSet<FileKind> kinds, OutputPlanner p, CancellationToken cancel)
     {
@@ -91,6 +92,20 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
         if (!Catalog.Convert([file], new Engines { FFmpeg = "x", SOffice = "x" }).Contains(KQAction.To(format)) && !format.Matches(file))
             throw new KumquatException(Problem.Unsupported, $"{FileKinds.Ext(file).ToUpperInvariant()} → {format.Label()}");
         if (kind == FileKind.Pdf && format is OutputFormat.jpg or OutputFormat.png or OutputFormat.tiff && kind == FileKind.Pdf) return await Pdfs.ToImages(file, format, p, options, cancel);
+
+        // Scanners put several pages in one TIFF; each becomes a picture, like the pages of a PDF.
+        if (kind == FileKind.Image && format != OutputFormat.pdf && Images.PageCount(file) is > 1 and var count)
+        {
+            var made = new List<string>();
+            for (var i = 0; i < count; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                using var page = Images.Load(file, i);
+                made.Add(p.File(file, format.Extension(), extra: $"{i + 1:000}"));
+                Images.Write(page, made[i], format, options.ImageQuality, options.KeepMetadata);
+            }
+            return made;
+        }
 
         var output = p.File(file, format.Extension());
         switch (kind)
@@ -165,7 +180,7 @@ public sealed class Engine(ConversionOptions options, OutputPlanner planner)
             case ToolId.protect when parameters is ToolParameters.Password { Value.Length: > 0 } pw: Pdfs.Protect(file, output = Out("pdf"), pw.Value); break;
             case ToolId.unlock when parameters is ToolParameters.Password pw: Pdfs.Unlock(file, output = Out("pdf"), pw.Value); break;
             case ToolId.pages when parameters is ToolParameters.Pages pages: detail = $"{Pdfs.KeepPages(file, output = Out("pdf"), pages.Spec)}"; break;
-            case ToolId.split: return (Pdfs.Split(file, p), null);
+            case ToolId.split: return (Pdfs.Split(file, p, cancel), null);
             case ToolId.compressVideo:
                 await FFmpeg.Compress(file, output = Out("mp4"), cancel);
                 OnlyIfSmaller(output, file);

@@ -86,16 +86,29 @@ public static class Archives
             var name = original;
             for (var n = 2; !used.Add(name); n++) name = $"{Path.GetFileNameWithoutExtension(original)} {n}{Path.GetExtension(original)}";
             if (File.Exists(item)) { zip.CreateEntryFromFile(item, name); continue; }
-            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
-            var any = false;
-            foreach (var file in Directory.EnumerateFiles(item, "*", options))
+            zip.CreateEntry(name + "/");
+            foreach (var entry in Walk(new DirectoryInfo(item)))
             {
                 cancel.ThrowIfCancellationRequested();
-                any = true;
-                if (Path.GetFullPath(file) == Path.GetFullPath(output) || Path.GetFileName(file) is "Thumbs.db" or "desktop.ini" or ".DS_Store") continue;
-                zip.CreateEntryFromFile(file, name + "/" + Path.GetRelativePath(item, file).Replace('\\', '/'));
+                var inside = name + "/" + Path.GetRelativePath(item, entry.FullName).Replace('\\', '/');
+                if (entry is DirectoryInfo) { zip.CreateEntry(inside + "/"); continue; }
+                if (entry.FullName == Path.GetFullPath(output) || entry.Name is "Thumbs.db" or "desktop.ini" or ".DS_Store") continue;
+                zip.CreateEntryFromFile(entry.FullName, inside);
             }
-            if (!any) zip.CreateEntry(name + "/");
+        }
+    }
+
+    /// <summary>
+    /// Everything in a folder except what links lead to, so loops can't happen. Files in OneDrive are marked
+    /// like links ("reparse points") but aren't: only real links have a target.
+    /// </summary>
+    public static IEnumerable<FileSystemInfo> Walk(DirectoryInfo folder)
+    {
+        foreach (var entry in folder.EnumerateFileSystemInfos())
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && entry.LinkTarget != null) continue;
+            yield return entry;
+            if (entry is DirectoryInfo inner) foreach (var deeper in Walk(inner)) yield return deeper;
         }
     }
 

@@ -53,9 +53,11 @@ public enum PDFs {
         let merged = PDFDocument()
         for url in urls {
             if FileKind.of(url) == .image {
-                let (img, _) = try Images.load(url)
-                if let page = PDFPage(image: NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))) {
-                    merged.insert(page, at: merged.pageCount)
+                for i in 0..<Images.pageCount(url) {
+                    let (img, _) = try Images.load(url, page: i)
+                    if let page = PDFPage(image: NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))) {
+                        merged.insert(page, at: merged.pageCount)
+                    }
                 }
                 continue
             }

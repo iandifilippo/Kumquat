@@ -9,10 +9,21 @@ using AngleSharp.Html.Parser;
 namespace KumquatCore;
 
 public sealed record Run(string Text, bool Bold = false, bool Italic = false, bool Code = false, string? Link = null);
-public enum BlockKind { Paragraph, Heading, Bullet, Numbered, Quote, Code, Table, PageBreak }
+public enum BlockKind { Paragraph, Heading, Bullet, Numbered, Quote, Code, Table, Picture, PageBreak }
 
-/// <summary>One paragraph, heading, list item, code block or table.</summary>
-public sealed record Block(BlockKind Kind, List<Run> Runs, int Level = 0, List<List<string>>? Rows = null)
+/// <summary>A PNG or JPEG and the size to show it at, in points.</summary>
+public sealed record Picture(byte[] Data, string Type, double Width, double Height)
+{
+    /// <summary>The same picture, no bigger than the text area of a page.</summary>
+    public (double Width, double Height) On(double width = 451, double height = 640)
+    {
+        var scale = Math.Min(1, Math.Min(width / Math.Max(Width, 1), height / Math.Max(Height, 1)));
+        return (Math.Max(Width * scale, 1), Math.Max(Height * scale, 1));
+    }
+}
+
+/// <summary>One paragraph, heading, list item, code block, table or picture (whose text is its description).</summary>
+public sealed record Block(BlockKind Kind, List<Run> Runs, int Level = 0, List<List<string>>? Rows = null, Picture? Picture = null)
 {
     public string Text => string.Concat(Runs.Select(r => r.Text));
 }
@@ -37,8 +48,8 @@ public static partial class RichDoc
         {
             return FileKinds.Ext(path) switch
             {
-                "md" or "markdown" => FromMarkdown(Texts.Read(path)),
-                "html" or "htm" => FromHtml(Texts.Read(path)),
+                "md" or "markdown" => FromMarkdown(Texts.Read(path), Beside(path)),
+                "html" or "htm" => FromHtml(Texts.Read(path), Beside(path)),
                 "docx" => FromDocx(path),
                 "rtf" => FromRtf(path),
                 "epub" => FromEpub(path),
@@ -52,24 +63,43 @@ public static partial class RichDoc
     public static List<Block> FromText(string text) =>
         text.ReplaceLineEndings("\n").Split('\n').Select(line => new Block(BlockKind.Paragraph, [new Run(line)])).ToList();
 
-    public static List<Block> FromMarkdown(string text)
+    /// <summary>
+    /// Finds the pictures a page refers to, only in the page's own folder: a page from the internet must not be
+    /// able to pull in other files, or make Windows contact another computer.
+    /// </summary>
+    static Func<string, byte[]?> Beside(string path)
+    {
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(path))!) + Path.DirectorySeparatorChar;
+        return address =>
+        {
+            try
+            {
+                var file = Path.GetFullPath(Path.Combine(folder, Uri.UnescapeDataString(address.Split('?', '#')[0])));
+                return file.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && File.Exists(file) ? File.ReadAllBytes(file) : null;
+            }
+            catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { return null; }
+        };
+    }
+
+    public static List<Block> FromMarkdown(string text, Func<string, byte[]?>? files = null)
     {
         var pipeline = new Markdig.MarkdownPipelineBuilder();
         Markdig.MarkdownExtensions.UsePipeTables(pipeline);
         Markdig.MarkdownExtensions.UseEmphasisExtras(pipeline);
-        return FromHtml(Markdig.Markdown.ToHtml(text, pipeline.Build()));
+        return FromHtml(Markdig.Markdown.ToHtml(text, pipeline.Build()), files);
     }
 
-    public static List<Block> FromHtml(string html)
+    /// <param name="files">Returns the contents of a picture the page refers to.</param>
+    public static List<Block> FromHtml(string html, Func<string, byte[]?>? files = null)
     {
         var body = new HtmlParser().ParseDocument(html).Body;
-        var walker = new HtmlWalker();
+        var walker = new HtmlWalker(files);
         if (body != null) walker.Children(body, new Run(""));
         walker.Flush();
         return walker.Blocks;
     }
 
-    sealed partial class HtmlWalker
+    sealed partial class HtmlWalker(Func<string, byte[]?>? files)
     {
         public readonly List<Block> Blocks = [];
         List<Run> runs = [];
@@ -106,11 +136,40 @@ public static partial class RichDoc
             }
         }
 
+        void Picture(IElement e, Run style)
+        {
+            var address = e.GetAttribute("src") ?? e.GetAttribute("xlink:href") ?? e.GetAttribute("href") ?? "";
+            var alt = Spaces().Replace(e.GetAttribute("alt") ?? "", " ").Trim();
+            byte[]? data = null;
+            var name = address.Split('?', '#')[0];
+            if (address.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) && address.IndexOf(";base64,", StringComparison.OrdinalIgnoreCase) is > 0 and var at)
+            {
+                name = "picture." + address["data:image/".Length..at].Split('+', ';')[0];
+                try { data = System.Convert.FromBase64String(Uri.UnescapeDataString(address[(at + 8)..])); }
+                catch (FormatException) { }
+            }
+            else if (!address.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) data = files?.Invoke(address);
+            else name = "";
+            if ((data == null ? null : Images.ForDocument(data, name)) is not { } picture)
+            {
+                // Say what is missing instead of dropping it silently.
+                var label = alt.Length > 0 ? alt : name[(name.LastIndexOf('/') + 1)..];
+                if (label.Length > 0) Add($"[{label}]", style);
+                return;
+            }
+            if (double.TryParse(e.GetAttribute("width"), CultureInfo.InvariantCulture, out var width) && width is > 0 and < 10_000)
+                picture = picture with { Width = width * 0.75, Height = picture.Height * width * 0.75 / picture.Width };
+            Flush();
+            Blocks.Add(new Block(BlockKind.Picture, [new Run(alt)], Picture: picture));
+            if (kind is BlockKind.Bullet or BlockKind.Numbered) (kind, level) = (BlockKind.Paragraph, 0);
+        }
+
         void Element(IElement e, Run style)
         {
             switch (e.LocalName)
             {
                 case "script" or "style" or "head" or "template" or "noscript": return;
+                case "img" or "image": Picture(e, style); return;
                 case "br": runs.Add(style with { Text = "\n" }); return;
                 case "h1" or "h2" or "h3" or "h4" or "h5" or "h6":
                     Start(BlockKind.Heading, e.LocalName[1] - '0'); Children(e, style); Start(BlockKind.Paragraph); return;
@@ -137,6 +196,9 @@ public static partial class RichDoc
                     Flush();
                     var rows = e.QuerySelectorAll("tr").Select(r => r.Children.Where(c => c.LocalName is "td" or "th").Select(c => Spaces().Replace(c.TextContent, " ").Trim()).ToList()).Where(r => r.Count > 0).ToList();
                     if (rows.Count > 0) Blocks.Add(new Block(BlockKind.Table, [], Rows: rows));
+                    // Cells hold text only, so their pictures follow the table.
+                    foreach (var picture in e.QuerySelectorAll("img")) Picture(picture, style);
+                    Flush();
                     return;
                 case "b" or "strong": Children(e, style with { Bold = true }); return;
                 case "i" or "em": Children(e, style with { Italic = true }); return;
@@ -202,12 +264,41 @@ public static partial class RichDoc
         }
 
         var blocks = new List<Block>();
+        void Pictures(XElement parent)
+        {
+            // Word stores a newer and an older version of the same drawing; the older one only counts on its own.
+            var found = parent.Descendants().Where(e => e.Name.LocalName == "blip" && e.Attribute(R + "embed") != null).Select(e => (e, Id: (string)e.Attribute(R + "embed")!)).ToList();
+            if (found.Count == 0) found = parent.Descendants().Where(e => e.Name.LocalName == "imagedata" && e.Attribute(R + "id") != null).Select(e => (e, Id: (string)e.Attribute(R + "id")!)).ToList();
+            foreach (var (e, id) in found)
+            {
+                var target = links.GetValueOrDefault(id) ?? "";
+                var frame = e.Ancestors().FirstOrDefault(a => a.Name.LocalName is "inline" or "anchor");
+                var alt = (string?)frame?.Elements().FirstOrDefault(x => x.Name.LocalName == "docPr")?.Attribute("descr") ?? "";
+                Picture? picture = null;
+                if (zip.GetEntry(target.StartsWith('/') ? target[1..] : "word/" + target) is { } entry)
+                {
+                    using var stream = entry.Open();
+                    using var data = new MemoryStream();
+                    stream.CopyTo(data);
+                    picture = Images.ForDocument(data.ToArray(), target);
+                }
+                if (picture == null) { blocks.Add(new Block(BlockKind.Paragraph, [new Run($"[{(alt.Length > 0 ? alt : target[(target.LastIndexOf('/') + 1)..])}]")])); continue; }
+                var size = frame?.Elements().FirstOrDefault(x => x.Name.LocalName == "extent");
+                // Word measures in 1/12700 of a point.
+                if ((double?)size?.Attribute("cx") is > 0 and var cx && (double?)size?.Attribute("cy") is > 0 and var cy) picture = picture with { Width = cx / 12700, Height = cy / 12700 };
+                blocks.Add(new Block(BlockKind.Picture, [new Run(alt)], Picture: picture));
+            }
+        }
+
         void Walk(XElement parent)
         {
             foreach (var e in parent.Elements())
             {
                 if (e.Name == W + "tbl")
+                {
                     blocks.Add(new Block(BlockKind.Table, [], Rows: e.Elements(W + "tr").Select(tr => tr.Elements(W + "tc").Select(tc => string.Join("\n", tc.Elements(W + "p").Select(p => string.Concat(Runs(p).Select(r => r.Text))))).ToList()).ToList()));
+                    Pictures(e);
+                }
                 else if (e.Name == W + "sdt" && e.Element(W + "sdtContent") is { } content) Walk(content);
                 else if (e.Name == W + "p")
                 {
@@ -217,7 +308,8 @@ public static partial class RichDoc
                     _ = int.TryParse((string?)num?.Element(W + "ilvl")?.Attribute(W + "val"), out var level);
                     if (headings.TryGetValue((string?)props?.Element(W + "pStyle")?.Attribute(W + "val") ?? "", out var h)) blocks.Add(new Block(BlockKind.Heading, Runs(e), h));
                     else if (numId is not (null or "0")) blocks.Add(new Block(bullets.Contains(numId) ? BlockKind.Bullet : BlockKind.Numbered, Runs(e), level));
-                    else blocks.Add(new Block(BlockKind.Paragraph, Runs(e)));
+                    else if (Runs(e) is var runs && (runs.Count > 0 || !e.Descendants().Any(d => d.Name.LocalName is "blip" or "imagedata"))) blocks.Add(new Block(BlockKind.Paragraph, runs));
+                    Pictures(e);
                 }
             }
         }
@@ -254,6 +346,7 @@ public static partial class RichDoc
         {
             case System.Windows.Documents.Paragraph p:
                 var runs = new List<Run>();
+                var pictures = new List<System.Windows.Controls.Image>();
                 void Inlines(System.Windows.Documents.InlineCollection inlines, string? link)
                 {
                     foreach (var inline in inlines)
@@ -264,6 +357,7 @@ public static partial class RichDoc
                             case System.Windows.Documents.Hyperlink h: Inlines(h.Inlines, SafeLink(h.NavigateUri?.OriginalString)); break;
                             case System.Windows.Documents.Span s: Inlines(s.Inlines, link); break;
                             case System.Windows.Documents.LineBreak: runs.Add(new Run("\n")); break;
+                            case System.Windows.Documents.InlineUIContainer { Child: System.Windows.Controls.Image i }: pictures.Add(i); break;
                         }
                 }
                 Inlines(p.Inlines, null);
@@ -271,7 +365,9 @@ public static partial class RichDoc
                 // RTF has no headings of its own: short lines in clearly bigger type are treated as such (sizes are in 1/96 inch).
                 var heading = kind == BlockKind.Paragraph && runs.Sum(r => r.Text.Length) is > 0 and < 200 ? size switch { >= 29 => 1, >= 23 => 2, >= 19 => 3, _ => 0 } : 0;
                 blocks.Add(heading > 0 ? new Block(BlockKind.Heading, runs.Select(r => r with { Bold = false }).ToList(), heading) : new Block(kind, runs, level));
+                foreach (var picture in pictures) RtfPicture(picture, blocks);
                 break;
+            case System.Windows.Documents.BlockUIContainer { Child: System.Windows.Controls.Image i }: RtfPicture(i, blocks); break;
             case System.Windows.Documents.List list:
                 var ordered = list.MarkerStyle >= System.Windows.TextMarkerStyle.LowerRoman;
                 foreach (var item in list.ListItems) foreach (var b in item.Blocks) Rtf(b, blocks, ordered ? BlockKind.Numbered : BlockKind.Bullet, b is System.Windows.Documents.List ? level + 1 : level);
@@ -281,6 +377,17 @@ public static partial class RichDoc
                 blocks.Add(new Block(BlockKind.Table, [], Rows: t.RowGroups.SelectMany(g => g.Rows).Select(r => r.Cells.Select(c => new System.Windows.Documents.TextRange(c.ContentStart, c.ContentEnd).Text.Trim()).ToList()).ToList()));
                 break;
         }
+    }
+
+    static void RtfPicture(System.Windows.Controls.Image image, List<Block> blocks)
+    {
+        if (image.Source is not System.Windows.Media.Imaging.BitmapSource source) return;
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(source) } };
+        using var data = new MemoryStream();
+        png.Save(data);
+        // Sizes come in 1/96 inch.
+        var (w, h) = (double.IsNaN(image.Width) ? source.Width : image.Width, double.IsNaN(image.Height) ? source.Height : image.Height);
+        blocks.Add(new Block(BlockKind.Picture, [], Picture: new Picture(data.ToArray(), "png", w * 0.75, h * 0.75)));
     }
 
     static List<Block> FromEpub(string path)
@@ -297,9 +404,18 @@ public static partial class RichDoc
             if (!manifest.TryGetValue((string?)item.Attribute("idref") ?? "", out var href)) continue;
             var full = new Uri(new Uri("zip:///" + folder), href).AbsolutePath.TrimStart('/');
             if ((zip.GetEntry(folder + href) ?? zip.GetEntry(Uri.UnescapeDataString(full))) is not { } entry) continue;
+            byte[]? File(string address)
+            {
+                var from = new Uri("zip:///" + string.Join('/', entry.FullName.Split('/').Select(Uri.EscapeDataString)));
+                if (!Uri.TryCreate(from, address, out var there) || there.Scheme != "zip" || zip.GetEntry(Uri.UnescapeDataString(there.AbsolutePath).TrimStart('/')) is not { } picture) return null;
+                using var stream = picture.Open();
+                using var data = new MemoryStream();
+                stream.CopyTo(data);
+                return data.ToArray();
+            }
             using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
             if (blocks.Count > 0) blocks.Add(new Block(BlockKind.PageBreak, []));
-            blocks.AddRange(FromHtml(reader.ReadToEnd()));
+            blocks.AddRange(FromHtml(reader.ReadToEnd(), File));
         }
         return blocks.Count == 0 ? throw new KumquatException(Problem.NoText) : blocks;
     }
@@ -308,6 +424,8 @@ public static partial class RichDoc
 
     public static async Task Write(List<Block> doc, string path, OutputFormat format, string title, CancellationToken cancel)
     {
+        // Plain text and Markdown are a single text file: there is nowhere to put pictures.
+        if (format is OutputFormat.txt or OutputFormat.md) doc = doc.Where(b => b.Kind != BlockKind.Picture).ToList();
         switch (format)
         {
             case OutputFormat.txt: await File.WriteAllTextAsync(path, ToText(doc), cancel); break;
@@ -383,8 +501,10 @@ public static partial class RichDoc
     internal static string Esc(string s) => Clean(s).Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
 
     /// <summary>Well-formed XHTML, so the same markup works in HTML files, e-books and PDF.</summary>
-    static string ToHtml(List<Block> doc)
+    /// <param name="address">Where a picture is; by default it goes into the page itself.</param>
+    static string ToHtml(List<Block> doc, Func<Picture, string>? address = null)
     {
+        address ??= p => $"data:image/{p.Type};base64,{System.Convert.ToBase64String(p.Data)}";
         var html = new StringBuilder();
         foreach (var (b, number) in Numbered(doc))
         {
@@ -406,6 +526,7 @@ public static partial class RichDoc
                 BlockKind.Quote => $"<blockquote><p>{text}</p></blockquote>\n",
                 BlockKind.Code => $"<pre>{text}</pre>\n",
                 BlockKind.Table => "<table>" + string.Concat(b.Rows!.Select((r, i) => "<tr>" + string.Concat(r.Select(c => i == 0 ? $"<th>{Esc(c)}</th>" : $"<td>{Esc(c)}</td>")) + "</tr>\n")) + "</table>\n",
+                BlockKind.Picture => $"<p><img src=\"{address(b.Picture!)}\" alt=\"{Esc(b.Text)}\" width=\"{Math.Round(b.Picture!.On().Width / 0.75)}\" height=\"{Math.Round(b.Picture!.On().Height / 0.75)}\"/></p>\n",
                 BlockKind.PageBreak => "<div style=\"page-break-after:always\"></div>\n",
                 _ => text.Length == 0 ? "<p>&#160;</p>\n" : $"<p>{text}</p>\n",
             });
@@ -415,7 +536,7 @@ public static partial class RichDoc
 
     const string Css = "body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:11pt;line-height:1.45;color:#1c1c1e}p{margin:.35em 0}"
         + "ul,ol{padding:0}pre,code{font-family:Consolas,monospace;font-size:10pt}pre{white-space:pre-wrap;overflow-wrap:anywhere}blockquote{margin:.5em 0 .5em 1em;padding-left:.8em;border-left:3px solid #ccc;color:#555}"
-        + "table{border-collapse:collapse;margin:.6em 0;font-size:10pt}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f3f3f3}tr{break-inside:avoid}";
+        + "table{border-collapse:collapse;margin:.6em 0;font-size:10pt}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f3f3f3}tr,img{break-inside:avoid}img{max-width:100%;object-fit:contain}";
 
     internal static string Page(string body, string title, bool landscape = false) =>
         $"<!doctype html>\n<html><head><meta charset=\"utf-8\"/><title>{Esc(title)}</title><style>@page{{margin:2cm{(landscape ? ";size:landscape" : "")}}}{Css}</style></head><body>\n{body}</body></html>\n";
@@ -433,6 +554,13 @@ public static partial class RichDoc
         foreach (var (b, number) in Numbered(doc))
         {
             if (b.Kind == BlockKind.PageBreak) { rtf.Append(@"\page "); continue; }
+            if (b.Picture is { } picture)
+            {
+                // Sizes are in 1/20 of a point.
+                var (w, h) = picture.On();
+                rtf.Append($@"\pard\sa120 {{\pict\{picture.Type}blip\picwgoal{w * 20:0}\pichgoal{h * 20:0} ").Append(System.Convert.ToHexString(picture.Data)).Append("}\\par\n");
+                continue;
+            }
             if (b.Kind == BlockKind.Table)
             {
                 var columns = Math.Max(1, b.Rows!.Max(r => r.Count));
@@ -467,11 +595,19 @@ public static partial class RichDoc
         writer.Write(content);
     }
 
+    static void Put(ZipArchive zip, string name, byte[] data)
+    {
+        // PNG and JPEG are compressed already.
+        using var stream = zip.CreateEntry(name, CompressionLevel.NoCompression).Open();
+        stream.Write(data);
+    }
+
     const string XmlHead = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
     static void WriteDocx(List<Block> doc, string path)
     {
         var links = new List<string>();
+        var pictures = new List<Picture>();
         var lists = 1; // numId 1 is bullets; every numbered list gets its own so it starts at 1.
         var inNumbers = false;
         var body = new StringBuilder();
@@ -490,6 +626,16 @@ public static partial class RichDoc
         {
             if (b.Kind == BlockKind.Numbered && !inNumbers) lists++;
             inNumbers = b.Kind == BlockKind.Numbered || inNumbers && b.Kind == BlockKind.Bullet;
+            if (b.Picture is { } picture)
+            {
+                pictures.Add(picture);
+                var (w, h) = picture.On();
+                var (n, size) = (pictures.Count, $"cx=\"{w * 12700:0}\" cy=\"{h * 12700:0}\"");
+                body.Append($"<w:p><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent {size}/><wp:docPr id=\"{n}\" name=\"Picture {n}\" descr=\"{Esc(b.Text)}\"/>"
+                    + $"<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"Picture {n}\"/><pic:cNvPicPr/></pic:nvPicPr>"
+                    + $"<pic:blipFill><a:blip r:embed=\"picture{n}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext {size}/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+                continue;
+            }
             if (b.Kind == BlockKind.PageBreak) { body.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"); continue; }
             if (b.Kind == BlockKind.Table)
             {
@@ -509,13 +655,14 @@ public static partial class RichDoc
             };
             body.Append($"<w:p>{(props.Length > 0 ? $"<w:pPr>{props}</w:pPr>" : "")}{string.Concat(b.Runs.Select(r => Run(r, b.Kind == BlockKind.Heading)))}</w:p>");
         }
-        const string ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+        const string ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
         string Levels(bool bullet) => string.Concat(Enumerable.Range(0, 9).Select(i => $"<w:lvl w:ilvl=\"{i}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{(bullet ? "bullet" : "decimal")}\"/><w:lvlText w:val=\"{(bullet ? "•" : $"%{i + 1}.")}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{(i + 1) * 425}\" w:hanging=\"360\"/></w:pPr></w:lvl>"));
         var sizes = new[] { 52, 42, 34, 30, 26, 24 };
         using var zip = new ZipArchive(File.Create(path), ZipArchiveMode.Create);
-        Put(zip, "[Content_Types].xml", XmlHead + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>");
+        Put(zip, "[Content_Types].xml", XmlHead + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>");
         Put(zip, "_rels/.rels", XmlHead + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-        Put(zip, "word/_rels/document.xml.rels", XmlHead + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>" + string.Concat(links.Select((l, i) => $"<Relationship Id=\"link{i + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"{Esc(l)}\" TargetMode=\"External\"/>")) + "</Relationships>");
+        Put(zip, "word/_rels/document.xml.rels", XmlHead + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>" + string.Concat(links.Select((l, i) => $"<Relationship Id=\"link{i + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"{Esc(l)}\" TargetMode=\"External\"/>")) + string.Concat(pictures.Select((p, i) => $"<Relationship Id=\"picture{i + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{i + 1}.{p.Type}\"/>")) + "</Relationships>");
+        for (var i = 0; i < pictures.Count; i++) Put(zip, $"word/media/{i + 1}.{pictures[i].Type}", pictures[i].Data);
         Put(zip, "word/styles.xml", XmlHead + $"<w:styles {ns}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Calibri\"/><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"120\"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>" + string.Concat(sizes.Select((s, i) => $"<w:style w:type=\"paragraph\" w:styleId=\"Heading{i + 1}\"><w:name w:val=\"heading {i + 1}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before=\"240\" w:after=\"80\"/><w:outlineLvl w:val=\"{i}\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"{s}\"/></w:rPr></w:style>")) + "</w:styles>");
         Put(zip, "word/numbering.xml", XmlHead + $"<w:numbering {ns}><w:abstractNum w:abstractNumId=\"0\">{Levels(true)}</w:abstractNum><w:abstractNum w:abstractNumId=\"1\">{Levels(false)}</w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>" + string.Concat(Enumerable.Range(2, lists - 1).Select(i => $"<w:num w:numId=\"{i}\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>")) + "</w:numbering>");
         Put(zip, "word/document.xml", XmlHead + $"<w:document {ns}><w:body>{body}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>");
@@ -524,14 +671,17 @@ public static partial class RichDoc
     static void WriteEpub(List<Block> doc, string path, string title)
     {
         var t = Esc(title);
+        var pictures = new List<Picture>();
+        var text = ToHtml(doc, p => { pictures.Add(p); return $"images/{pictures.Count}.{p.Type}"; });
         const string head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
         using var zip = new ZipArchive(File.Create(path), ZipArchiveMode.Create);
         // "mimetype" must come first and uncompressed.
         Put(zip, "mimetype", "application/epub+zip", CompressionLevel.NoCompression);
         Put(zip, "META-INF/container.xml", head + "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>");
-        Put(zip, "OEBPS/content.opf", head + $"<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"uid\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"uid\">urn:uuid:{Guid.NewGuid()}</dc:identifier><dc:title>{t}</dc:title><dc:language>{CultureInfo.CurrentUICulture.TwoLetterISOLanguageName}</dc:language><meta property=\"dcterms:modified\">{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}</meta></metadata><manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/><item id=\"text\" href=\"text.xhtml\" media-type=\"application/xhtml+xml\"/></manifest><spine><itemref idref=\"text\"/></spine></package>");
+        Put(zip, "OEBPS/content.opf", head + $"<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"uid\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"uid\">urn:uuid:{Guid.NewGuid()}</dc:identifier><dc:title>{t}</dc:title><dc:language>{CultureInfo.CurrentUICulture.TwoLetterISOLanguageName}</dc:language><meta property=\"dcterms:modified\">{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}</meta></metadata><manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/><item id=\"text\" href=\"text.xhtml\" media-type=\"application/xhtml+xml\"/>{string.Concat(pictures.Select((p, i) => $"<item id=\"picture{i + 1}\" href=\"images/{i + 1}.{p.Type}\" media-type=\"image/{p.Type}\"/>"))}</manifest><spine><itemref idref=\"text\"/></spine></package>");
         Put(zip, "OEBPS/nav.xhtml", head + $"<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>{t}</title></head><body><nav epub:type=\"toc\"><ol><li><a href=\"text.xhtml\">{t}</a></li></ol></nav></body></html>");
-        Put(zip, "OEBPS/text.xhtml", head + $"<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>{t}</title><style>body{{line-height:1.5}}pre{{white-space:pre-wrap}}td,th{{border:1px solid #ccc;padding:4px}}</style></head><body>\n{ToHtml(doc)}</body></html>");
+        Put(zip, "OEBPS/text.xhtml", head + $"<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>{t}</title><style>body{{line-height:1.5}}pre{{white-space:pre-wrap}}td,th{{border:1px solid #ccc;padding:4px}}img{{max-width:100%;height:auto}}</style></head><body>\n{text}</body></html>");
+        for (var i = 0; i < pictures.Count; i++) Put(zip, $"OEBPS/images/{i + 1}.{pictures[i].Type}", pictures[i].Data);
     }
 }
 
@@ -551,10 +701,10 @@ static class HtmlPdf
         using var work = new TempFolder();
         var page = work.File("page.html");
         var pdf = work.File("page.pdf");
-        await File.WriteAllTextAsync(page, html, cancel);
+        // The page is Kumquat's own, without scripts or links to elsewhere, but Edge is told to refuse them anyway.
+        await File.WriteAllTextAsync(page, html.Replace("<meta charset=\"utf-8\"/>", "<meta charset=\"utf-8\"/><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"/>"), cancel);
         await Engines.Run(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-background-networking",
-            // The page is Kumquat's own and has neither, but nothing here should ever run or reach the network.
-            "--blink-settings=scriptEnabled=false", "--host-resolver-rules=MAP * ~NOTFOUND",
+            "--host-resolver-rules=MAP * ~NOTFOUND",
             $"--user-data-dir={work.File("profile")}", "--no-pdf-header-footer", $"--print-to-pdf={pdf}", new Uri(page).AbsoluteUri], cancel);
         // The launcher can return a moment before the file is there.
         for (var i = 0; i < 100 && !(File.Exists(pdf) && new FileInfo(pdf).Length > 0); i++) await Task.Delay(100, cancel);

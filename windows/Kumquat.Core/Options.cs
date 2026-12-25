@@ -64,16 +64,16 @@ public sealed class KumquatException(Problem problem, string about = "", string 
 }
 
 /// <summary>
-/// Picks free output names and never overwrites a file. Names are remembered while a batch runs,
-/// so files converted side by side can't be given the same one.
+/// Picks free output names and never overwrites a file. Names are held while a batch runs, so files converted
+/// side by side can't be given the same one, not even by another batch or by the command line.
 /// </summary>
-public sealed class OutputPlanner
+public sealed class OutputPlanner : IDisposable
 {
     /// <summary>Null saves next to the original; a relative name is a subfolder of the original's folder.</summary>
     public string? Folder { get; init; }
     public Func<ToolId, string> Suffix { get; init; } = KQAction.EnglishSuffix;
 
-    readonly HashSet<string> taken;
+    readonly Dictionary<string, EventWaitHandle> taken;
     readonly List<string> claimed = [];
 
     public OutputPlanner() => taken = new(StringComparer.OrdinalIgnoreCase);
@@ -108,10 +108,26 @@ public sealed class OutputPlanner
             for (var n = 1; ; n++)
             {
                 var path = Path.Combine(dir, (n == 1 ? name : $"{name} {n}") + ext);
-                if (Path.Exists(path) || !taken.Add(path)) continue;
+                if (Path.Exists(path) || taken.ContainsKey(path)) continue;
+                // A named object that every Kumquat of this user sees. It vanishes by itself if the program crashes.
+                var id = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path.ToUpperInvariant()));
+                var hold = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\Kumquat-" + System.Convert.ToHexString(id), out var free);
+                // The other batch may have finished between the two checks.
+                if (!free || Path.Exists(path)) { hold.Dispose(); continue; }
+                taken[path] = hold;
                 claimed.Add(path);
                 return path;
             }
+        }
+    }
+
+    /// <summary>Lets go of the names. Call it when the whole batch is done.</summary>
+    public void Dispose()
+    {
+        lock (taken)
+        {
+            foreach (var hold in taken.Values) hold.Dispose();
+            taken.Clear();
         }
     }
 

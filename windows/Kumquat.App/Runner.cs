@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Windows.Threading;
-using Microsoft.VisualBasic.FileIO;
 
 namespace KumquatApp;
 
@@ -8,6 +7,14 @@ namespace KumquatApp;
 static class Runner
 {
     public static readonly List<string> Recent = [];
+    static readonly Dictionary<CancellationTokenSource, Task> running = [];
+
+    /// <summary>Stops everything and waits a moment, so quitting leaves no half-written files or programs behind.</summary>
+    public static void StopAll()
+    {
+        foreach (var cancel in running.Keys) cancel.Cancel();
+        try { Task.WaitAll([.. running.Values], 5000); } catch (AggregateException) { }
+    }
 
     public static void Start(KQAction action, IReadOnlyList<string> files, Action<double>? progress = null, Action<bool>? finished = null)
     {
@@ -23,25 +30,33 @@ static class Runner
         var ui = Dispatcher.CurrentDispatcher;
         try
         {
-            var outcome = await new Engine(settings.Options, settings.Planner()).Run(action, files, parameters, (done, total) => ui.BeginInvoke(() =>
+            var engine = new Engine(settings.Options, settings.Planner());
+            // Entirely off this thread, so quitting can wait for it.
+            var work = Task.Run(() => engine.Run(action, files, parameters, (done, total) => ui.BeginInvoke(() =>
             {
                 toast.Update(done, total);
                 if (total > 1) progress?.Invoke((double)done / total);
-            }), cancel.Token);
+            }), cancel.Token));
+            running[cancel] = work;
+            var outcome = await work;
+            toast.Close();
             finished?.Invoke(true);
             Finish(outcome, action, files);
         }
         catch (KumquatException e) when (e.Problem is Problem.Cancelled or Problem.AlreadyFits or Problem.NotSmaller)
         {
+            toast.Close();
             finished?.Invoke(false);
             if (e.Problem == Problem.Cancelled) Toast.Info(e.Message);
             else Toast.Info(L(e.Problem == Problem.AlreadyFits ? "Already small enough" : "Already optimized"), e.Message);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
+            toast.Close();
             finished?.Invoke(false);
             Toast.Info(L("Couldn't finish"), e.Message, failed: true);
         }
+        finally { running.Remove(cancel); }
     }
 
     static void Finish(ActionOutcome outcome, KQAction action, IReadOnlyList<string> files)
@@ -53,7 +68,7 @@ static class Runner
         if (settings.RecycleOriginals && action.Format != null)
         {
             // Never the original of a file that couldn't be converted.
-            foreach (var file in files.Except(outcome.Failures.Select(f => f.File))) recycled |= Recycle(file);
+            foreach (var file in files.Except(outcome.Failures.Select(f => f.File))) recycled |= Native.Recycle(file);
         }
         Recent.InsertRange(0, outcome.Outputs.Take(10));
         if (Recent.Count > 10) Recent.RemoveRange(10, Recent.Count - 10);
@@ -89,17 +104,6 @@ static class Runner
         return L("%d words · copied to the clipboard", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length);
     }
 
-    public static bool Recycle(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path)) FileSystem.DeleteDirectory(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
-            else FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { return false; }
-    }
-
     public static void Reveal(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");
 
     public static void Open(string target)
@@ -112,7 +116,9 @@ static class Runner
 /// <summary>Kumquat's own notification in the corner: progress, result, and what to do with it.</summary>
 sealed class Toast : Window
 {
-    static Toast? current;
+    /// <summary>From the corner upwards. Progress stays until its work ends, since its Cancel button is the only one.</summary>
+    static readonly List<Toast> open = [];
+    bool working;
     readonly TextBlock title = Ui.Text("", 14, bold: true), detail = Ui.Text("", 12.5, dim: true);
     readonly StackPanel buttons = Ui.Row(8);
     readonly ProgressBar bar = new() { Height = 4, Margin = new(0, 8, 0, 0), Visibility = Visibility.Collapsed };
@@ -147,8 +153,8 @@ sealed class Toast : Window
         };
         Native.MakeOverlay(this);
         timer.Tick += (_, _) => { if (!IsMouseOver) Close(); };
-        Closed += (_, _) => { timer.Stop(); if (current == this) current = null; };
-        SizeChanged += (_, _) => PlaceInCorner();
+        Closed += (_, _) => { timer.Stop(); open.Remove(this); Arrange(); };
+        SizeChanged += (_, _) => Arrange();
     }
 
     void Detail(string? text)
@@ -157,17 +163,23 @@ sealed class Toast : Window
         detail.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    void PlaceInCorner()
+    static void Arrange()
     {
-        Left = SystemParameters.WorkArea.Right - ActualWidth;
-        Top = SystemParameters.WorkArea.Bottom - ActualHeight;
+        var bottom = SystemParameters.WorkArea.Bottom;
+        foreach (var toast in open)
+        {
+            toast.Left = SystemParameters.WorkArea.Right - toast.ActualWidth;
+            toast.Top = bottom - toast.ActualHeight;
+            // Each has a clear border around it for its shadow; those may overlap.
+            bottom = toast.Top + 20;
+        }
     }
 
     Toast Present(double seconds)
     {
-        current?.Close();
-        current = this;
-        PlaceInCorner();
+        foreach (var old in open.Where(t => !t.working).ToList()) old.Close();
+        open.Add(this);
+        Arrange();
         Show();
         if (seconds > 0) { timer.Interval = TimeSpan.FromSeconds(seconds); timer.Start(); }
         return this;
@@ -188,6 +200,7 @@ sealed class Toast : Window
     public static Toast Progress(string text, Action cancel)
     {
         var toast = new Toast(text, null, "\uE895", Theme.Current.Brush);
+        toast.working = true;
         toast.bar.Visibility = Visibility.Visible;
         toast.bar.IsIndeterminate = true;
         return toast.With(L("Cancel"), cancel).Present(0);
@@ -214,7 +227,7 @@ sealed class Toast : Window
         toast.With(L("Show in Explorer"), () => { Runner.Reveal(outputs[0]); toast.Close(); });
         if (outputs.Count == 1) toast.With(L("Open"), () => { Runner.Open(outputs[0]); toast.Close(); });
         // With the original in the Recycle Bin, undoing would leave nothing on screen.
-        if (canUndo) toast.With(L("Undo"), () => { foreach (var file in outputs) Runner.Recycle(file); toast.Close(); });
+        if (canUndo) toast.With(L("Undo"), () => { toast.Close(); foreach (var file in outputs) Native.Recycle(file); });
         toast.Present(7);
     }
 

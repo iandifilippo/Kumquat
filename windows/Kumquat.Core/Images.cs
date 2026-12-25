@@ -35,8 +35,48 @@ public static class Images
         _ => throw new KumquatException(Problem.Unsupported, FileKinds.Ext(path).ToUpperInvariant()),
     };
 
-    /// <summary>Decodes the first frame upright (EXIF orientation applied).</summary>
-    public static MagickImage Load(string path)
+    /// <summary>How many pages a scan has; every other picture counts as one.</summary>
+    public static int PageCount(string path)
+    {
+        if (ReaderFor(path) != MagickFormat.Tiff) return 1;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var pages = new MagickImageCollection();
+            pages.Ping(stream, new MagickReadSettings { Format = MagickFormat.Tiff });
+            return pages.Count;
+        }
+        catch (MagickException) { throw new KumquatException(Problem.Unreadable, path); }
+    }
+
+    /// <summary>Decodes the first frame, or one page of a TIFF, upright (EXIF orientation applied).</summary>
+    public static MagickImage Load(string path, int page = 0)
+    {
+        using var stream = File.OpenRead(path);
+        return Load(stream, path, page);
+    }
+
+    /// <summary>A picture for inside a document: PNG and JPEG stay as they are, the rest becomes PNG. Null if it can't be read.</summary>
+    internal static Picture? ForDocument(byte[] data, string name)
+    {
+        try
+        {
+            var type = data is [0x89, 0x50, 0x4E, 0x47, ..] ? MagickFormat.Png : data is [0xFF, 0xD8, 0xFF, ..] ? MagickFormat.Jpeg : MagickFormat.Unknown;
+            if (type == MagickFormat.Unknown)
+            {
+                // The name comes from inside the document, which must not choose one of ImageMagick's script-like formats.
+                if (FileKinds.Of(name) != FileKind.Image && FileKinds.Ext(name) is not ("emf" or "wmf")) return null;
+                using var image = Load(new MemoryStream(data), name, 0);
+                return new(image.ToByteArray(MagickFormat.Png), "png", image.Width * 0.75, image.Height * 0.75);
+            }
+            using var known = new MagickImage();
+            known.Ping(data, new MagickReadSettings { Format = type });
+            return new(data, type == MagickFormat.Png ? "png" : "jpeg", known.Width * 0.75, known.Height * 0.75);
+        }
+        catch (Exception e) when (e is KumquatException or MagickException) { return null; }
+    }
+
+    static MagickImage Load(Stream stream, string path, int page)
     {
         var format = ReaderFor(path);
         var settings = new MagickReadSettings { Format = format };
@@ -47,8 +87,8 @@ public static class Images
         }
         try
         {
-            using var stream = File.OpenRead(path);
-            if (format is MagickFormat.Ico or MagickFormat.Psd or MagickFormat.Gif or MagickFormat.Tiff)
+            if (format == MagickFormat.Tiff) (settings.FrameIndex, settings.FrameCount) = ((uint)page, 1);
+            if (format is MagickFormat.Ico or MagickFormat.Psd or MagickFormat.Gif)
             {
                 using var all = new MagickImageCollection(stream, settings);
                 // An icon holds many sizes: take the biggest. Everything else: the first frame (a PSD's is the flattened picture).
