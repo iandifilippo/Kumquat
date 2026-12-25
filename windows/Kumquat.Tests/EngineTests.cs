@@ -97,7 +97,8 @@ public sealed class EngineTests : IDisposable
     public async Task PdfPages()
     {
         var pdf = Pdf("a.pdf", 4);
-        Assert.Equal((double[])[330, 300, 310], Widths(await Use(ToolId.pages, pdf, new ToolParameters.Pages("4, 1-2"))));
+        var picked = await Use(ToolId.pages, pdf, new ToolParameters.Pages("4, 1-2"));
+        Assert.Equal("330 300 310", string.Join(" ", Widths(picked)));
         Assert.Equal(4, (await Do(KQAction.Use(ToolId.split), null, pdf)).Outputs.Count);
         Assert.Equal(6, Widths((await Do(KQAction.Use(ToolId.merge), null, pdf, Pdf("b.pdf", 2))).Outputs[0]).Length);
         Assert.Equal(4, (await Do(KQAction.To(OutputFormat.png), null, pdf)).Outputs.Count);
