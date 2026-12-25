@@ -29,7 +29,7 @@ jobs:
           "$K" find readme . && "$K" sizes Sources && "$K" dupes docs
           "$K" convert README.md --to pdf -o build/try && test -s build/try/README.pdf
 
-  windows:
+  windows-tests:
     runs-on: windows-latest
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -38,6 +38,14 @@ jobs:
       - uses: actions/checkout@v7
       - name: Test
         run: dotnet test windows/Kumquat.Tests -c Release
+
+  windows-app:
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v7
       - name: Build the app and installer
         shell: pwsh
         run: windows/build.ps1 -Installer
