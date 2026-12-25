@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.1.0 — 2026-12-25
+
+**Kumquat for Windows**
+- The same ring, tools, settings, watch folders and `kumquat` command, for 64-bit Windows 10 and 11, with an installer and a portable version
+- Ctrl+Alt+K for the files selected in File Explorer, and "Convert with Kumquat" in the right-click menu
+- "Open large folders faster" for File Explorer
+
+**New tools**
+- Fit Size: makes images (and videos, with FFmpeg) small enough for the limit you choose
+- PDF: Pick Pages, Watermark, Number and Unlock
+- `kumquat find`, `sizes` and `dupes`: find files, big folders and identical files fast, written in Rust
+
+**New formats**
+- Markdown from Word, PDF, HTML and e-books; YAML, JSON Lines, contacts (VCF), ASS subtitles, JPEG XL
+
+**Better**
+- 17 languages: now also Dutch, Polish, Turkish, Ukrainian, Russian, Indonesian, Vietnamese and Traditional Chinese
+- Several files are converted at the same time, and one damaged file no longer stops the rest
+- Cancel stops right away and leaves nothing half-done
+- The command line has `--json`, `--recursive`, `--max-size` and `--pages`
+
+**Fixed**
+- If a file with the same name appeared while Kumquat was working, it could be replaced or deleted. Results are now finished in a hidden folder and never replace anything
+- Text, Markdown and Word files became a PDF with one endless page. They now get normal pages with margins, and links work
+- Accents broke in HTML files that don't say their encoding
+- Scans with several pages in one TIFF lost all but the first
+- Dates in Excel files came out as numbers
+- PDFs locked with a password gave blank pages; Kumquat now says they are locked
+
 ## 1.0.4 — 2026-10-18
 
 - ⇧ opens the ring instantly: Kumquat now watches the drag from the moment you press, instead of waiting for drag events macOS stops sending

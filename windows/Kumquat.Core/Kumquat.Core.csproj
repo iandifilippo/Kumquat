@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>KumquatCore</RootNamespace>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="i18n\*.json" LogicalName="i18n.%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="Kumquat.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="1.11.3" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.2" />
+    <PackageReference Include="Markdig" Version="1.8.0" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <!-- Stay on 6.2: from 6.5 on, PDFsharp is AGPL, which doesn't fit an MIT app. -->
+    <PackageReference Include="PDFsharp" Version="[6.2.4]" />
+  </ItemGroup>
+</Project>

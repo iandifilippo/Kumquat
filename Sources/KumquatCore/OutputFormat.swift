@@ -5,11 +5,11 @@ import UniformTypeIdentifiers
 /// Every file format Kumquat can write.
 public enum OutputFormat: String, CaseIterable, Sendable, Codable, Hashable {
     // Images
-    case jpg, png, heic, avif, webp, tiff, gif, bmp, ico, icns, psd
+    case jpg, png, heic, avif, webp, jxl, tiff, gif, bmp, ico, icns, psd
     // Documents
-    case pdf, docx, rtf, txt, html, odt, epub, pptx
+    case pdf, docx, rtf, txt, md, html, odt, epub, pptx
     // Data
-    case csv, tsv, json, xlsx, plist
+    case csv, tsv, json, jsonl, yaml, xlsx, plist
     // Subtitles
     case srt, vtt
     // Video
@@ -43,6 +43,7 @@ public enum OutputFormat: String, CaseIterable, Sendable, Codable, Hashable {
         case .heic: return .heic
         case .avif: return UTType("public.avif") ?? .image
         case .webp: return .webP
+        case .jxl: return UTType("public.jpeg-xl") ?? .image
         case .tiff: return .tiff
         case .gif: return .gif
         case .bmp: return .bmp
@@ -53,6 +54,7 @@ public enum OutputFormat: String, CaseIterable, Sendable, Codable, Hashable {
         case .docx: return UTType("org.openxmlformats.wordprocessingml.document") ?? .data
         case .rtf: return .rtf
         case .txt: return .plainText
+        case .md: return UTType(filenameExtension: "md") ?? .plainText
         case .html: return .html
         case .odt: return UTType("org.oasis-open.opendocument.text") ?? .data
         case .epub: return .epub
@@ -60,6 +62,8 @@ public enum OutputFormat: String, CaseIterable, Sendable, Codable, Hashable {
         case .csv: return .commaSeparatedText
         case .tsv: return .tabSeparatedText
         case .json: return .json
+        case .jsonl: return UTType(filenameExtension: "jsonl") ?? .plainText
+        case .yaml: return .yaml
         case .xlsx: return UTType("org.openxmlformats.spreadsheetml.sheet") ?? .data
         case .plist: return .propertyList
         case .srt, .vtt: return UTType(filenameExtension: rawValue) ?? .plainText
@@ -82,7 +86,7 @@ public enum OutputFormat: String, CaseIterable, Sendable, Codable, Hashable {
 
     public var isImage: Bool {
         switch self {
-        case .jpg, .png, .heic, .avif, .webp, .tiff, .gif, .bmp, .ico, .icns, .psd: return true
+        case .jpg, .png, .heic, .avif, .webp, .jxl, .tiff, .gif, .bmp, .ico, .icns, .psd: return true
         default: return false
         }
     }
@@ -97,6 +101,9 @@ public enum OutputFormat: String, CaseIterable, Sendable, Codable, Hashable {
         case .jpg: return ["jpg", "jpeg", "jpe"].contains(ext)
         case .tiff: return ["tif", "tiff"].contains(ext)
         case .html: return ["html", "htm"].contains(ext)
+        case .md: return ["md", "markdown"].contains(ext)
+        case .yaml: return ["yaml", "yml"].contains(ext)
+        case .jsonl: return ["jsonl", "ndjson"].contains(ext)
         case .aiff: return ["aif", "aiff"].contains(ext)
         case .tgz: return ["tgz"].contains(ext) || url.lastPathComponent.lowercased().hasSuffix(".tar.gz")
         case .opus: return ext == "opus"

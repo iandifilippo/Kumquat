@@ -1,6 +1,6 @@
 import Foundation
 
-/// SRT ↔ WebVTT, and plain text transcripts.
+/// SRT ↔ WebVTT, plain text transcripts, and reading ASS/SSA.
 public enum Subtitles {
     public struct Cue: Equatable, Sendable {
         public var start: String   // "00:01:02.345"
@@ -15,6 +15,11 @@ public enum Subtitles {
         if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
         text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var cues: [Cue] = []
+        if ["ass", "ssa"].contains(url.pathExtension.lowercased()) {
+            cues = parseASS(text)
+            if cues.isEmpty { throw KumquatError.badData("No subtitles were found.") }
+            return cues
+        }
         for block in text.components(separatedBy: "\n\n") {
             let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
             guard let timing = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
@@ -30,6 +35,31 @@ public enum Subtitles {
         return cues
     }
 
+    /// Dialogue lines of an Advanced SubStation file, without their styling.
+    static func parseASS(_ text: String) -> [Cue] {
+        var columns = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
+        var inEvents = false
+        var cues: [Cue] = []
+        for line in text.components(separatedBy: "\n") {
+            if line.hasPrefix("[") { inEvents = line.lowercased().hasPrefix("[events]"); continue }
+            guard inEvents else { continue }
+            if line.hasPrefix("Format:") {
+                columns = line.dropFirst(7).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                continue
+            }
+            guard line.hasPrefix("Dialogue:") else { continue }
+            // The text is the last column and may contain commas itself.
+            let fields = line.dropFirst(9).split(separator: ",", maxSplits: columns.count - 1, omittingEmptySubsequences: false).map(String.init)
+            guard fields.count == columns.count, let s = columns.firstIndex(of: "start"), let e = columns.firstIndex(of: "end"),
+                  let t = columns.firstIndex(of: "text") else { continue }
+            let body = fields[t].replacingOccurrences(of: #"\{[^}]*\}"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: "\\N", with: "\n").replacingOccurrences(of: "\\n", with: "\n")
+                .replacingOccurrences(of: "\\h", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !body.isEmpty { cues.append(Cue(start: normalize(fields[s]), end: normalize(fields[e]), text: body)) }
+        }
+        return cues.sorted { $0.start < $1.start }
+    }
+
     /// "1:02,345" or "00:01:02.345" → "00:01:02.345".
     static func normalize(_ raw: String) -> String {
         let t = raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
@@ -39,6 +69,8 @@ public enum Subtitles {
         let m = parts[1].count < 2 ? "0" + parts[1] : parts[1]
         var s = parts[2]
         if !s.contains(".") { s += ".000" }
+        // ASS counts hundredths: "01.50" is half a second, not 50 thousandths.
+        while let dot = s.firstIndex(of: "."), s.distance(from: dot, to: s.endIndex) < 4 { s += "0" }
         if s.firstIndex(of: ".") == s.index(after: s.startIndex) { s = "0" + s }
         return "\(h):\(m):\(s)"
     }

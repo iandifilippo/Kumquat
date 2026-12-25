@@ -2,27 +2,86 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  # A rehearsal that publishes nothing, whenever something about releasing changes.
+  pull_request:
+    paths: [.github/workflows/release.yml, scripts/build-app.sh, scripts/try-release.sh, windows/build.ps1, windows/try-installer.ps1, windows/installer/**]
+
+env:
+  TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.1' }}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  mac:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Test
         run: swift test
       - name: Build universal app and DMG
-        run: VERSION="${GITHUB_REF_NAME#v}" scripts/build-app.sh --dmg
+        run: REQUIRE_TURBO=1 VERSION="${TAG#v}" scripts/build-app.sh --dmg
       - name: Zip
-        run: cd build && ditto -c -k --keepParent Kumquat.app "Kumquat-${GITHUB_REF_NAME#v}.zip"
-      - name: Upload to the release
+        run: cd build && ditto -c -k --keepParent Kumquat.app "Kumquat-${TAG#v}.zip"
+      - name: Try the downloads
+        run: scripts/try-release.sh "build/Kumquat-${TAG#v}.zip" "build/Kumquat-${TAG#v}.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: |
+            build/*.dmg
+            build/*.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test
+        run: dotnet test windows/Kumquat.Tests -c Release
+      - name: Build the app, installer and portable zip
+        shell: pwsh
+        run: windows/build.ps1 -Version $env:TAG.TrimStart("v") -Installer
+      - name: Install it, drag a file onto the ring, uninstall it
+        shell: powershell
+        run: windows\try-installer.ps1 -Setup "windows\out\Kumquat-$($env:TAG.TrimStart('v'))-Windows-Setup.exe" -Picture drag.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: gesture
+          path: drag.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            windows/out/*.exe
+            windows/out/*.zip
+
+  # Mac and Windows go out together. The release stays a draft until every file is up,
+  # so the update check never finds one that is half there.
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "[mw]*"
+          path: files
+          merge-multiple: true
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Kumquat ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md
-          gh release upload "$GITHUB_REF_NAME" build/*.dmg build/*.zip --clobber
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## /{on=($2==v)} on && !/^## /' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "Kumquat $version" --notes-file notes.md
+          gh release upload "$GITHUB_REF_NAME" files/* --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

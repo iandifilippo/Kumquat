@@ -7,12 +7,18 @@ import UniformTypeIdentifiers
 
 /// Image reading, writing and editing built on ImageIO and Core Image.
 public enum Images {
-    /// Decodes the first frame upright (EXIF orientation applied) with its metadata.
-    public static func load(_ url: URL) throws -> (image: CGImage, properties: [CFString: Any]) {
+    /// How many pages a scan has; every other picture counts as one.
+    public static func pageCount(_ url: URL) -> Int {
+        guard ["tif", "tiff"].contains(url.pathExtension.lowercased()), let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return 1 }
+        return max(1, CGImageSourceGetCount(source))
+    }
+
+    /// Decodes the first frame, or one page of a TIFF, upright (EXIF orientation applied) with its metadata.
+    public static func load(_ url: URL, page: Int = 0) throws -> (image: CGImage, properties: [CFString: Any]) {
         if url.pathExtension.lowercased() == "svg" { return (try loadSVG(url), [:]) }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              CGImageSourceGetCount(source) > 0 else { throw KumquatError.unreadable(url) }
-        var props = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
+              CGImageSourceGetCount(source) > page else { throw KumquatError.unreadable(url) }
+        var props = (CGImageSourceCopyPropertiesAtIndex(source, page, nil) as? [CFString: Any]) ?? [:]
         let w = props[kCGImagePropertyPixelWidth] as? Int ?? 0
         let h = props[kCGImagePropertyPixelHeight] as? Int ?? 0
         let options: [CFString: Any] = [
@@ -21,7 +27,7 @@ public enum Images {
             kCGImageSourceThumbnailMaxPixelSize: max(w, h, 1),
             kCGImageSourceShouldCacheImmediately: true,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, page, options as CFDictionary) else {
             throw KumquatError.unreadable(url)
         }
         // The pixels are now upright, so the orientation tag must be reset.
@@ -78,6 +84,30 @@ public enum Images {
         props[kCGImageDestinationLossyCompressionQuality] = quality
         CGImageDestinationAddImage(dest, image, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { throw KumquatError.writeFailed(url) }
+    }
+
+    /// Finds the best quality that fits in `maxBytes`, shrinking the picture only when quality alone isn't enough.
+    /// Returns the image actually written.
+    static func writeFitting(_ image: CGImage, to url: URL, format: OutputFormat, maxBytes: Int64, properties: [CFString: Any]?) throws -> CGImage {
+        func size(_ img: CGImage, _ quality: Double) throws -> Int64 {
+            try write(img, to: url, format: format, quality: quality, properties: properties)
+            // Fresh URL: resource values are cached on the original one.
+            return URL(fileURLWithPath: url.path).fileSize
+        }
+        var current = image
+        while max(current.width, current.height) >= 64 {
+            if try size(current, 0.4) <= maxBytes {
+                var low = 0.4, high = 0.95
+                for _ in 0..<5 {
+                    let mid = (low + high) / 2
+                    if try size(current, mid) <= maxBytes { low = mid } else { high = mid }
+                }
+                _ = try size(current, low)
+                return current
+            }
+            current = resized(current, width: max(1, current.width * 4 / 5), height: max(1, current.height * 4 / 5))
+        }
+        throw KumquatError.cannotFit
     }
 
     /// A full macOS icon: every size from 16 to 1024 pixels in one file.

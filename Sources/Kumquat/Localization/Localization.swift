@@ -2,7 +2,7 @@ import Foundation
 import KumquatCore
 
 enum AppLanguage: String, Codable, CaseIterable, Identifiable {
-    case system, en, es, pt, fr, de, it, ja, ko, zhHans = "zh-Hans"
+    case system, en, es, pt, fr, de, it, nl, pl, tr, uk, ru, indonesian = "id", vi, ja, ko, zhHans = "zh-Hans", zhHant = "zh-Hant"
     var id: String { rawValue }
 
     /// Each language's name in its own language.
@@ -15,9 +15,17 @@ enum AppLanguage: String, Codable, CaseIterable, Identifiable {
         case .fr: return "Français"
         case .de: return "Deutsch"
         case .it: return "Italiano"
+        case .nl: return "Nederlands"
+        case .pl: return "Polski"
+        case .tr: return "Türkçe"
+        case .uk: return "Українська"
+        case .ru: return "Русский"
+        case .indonesian: return "Bahasa Indonesia"
+        case .vi: return "Tiếng Việt"
         case .ja: return "日本語"
         case .ko: return "한국어"
         case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
         }
     }
 
@@ -25,7 +33,10 @@ enum AppLanguage: String, Codable, CaseIterable, Identifiable {
     var resolved: AppLanguage {
         guard self == .system else { return self }
         for preferred in Locale.preferredLanguages {
-            if preferred.hasPrefix("zh-Hans") || preferred == "zh-CN" || preferred.hasPrefix("zh-SG") { return .zhHans }
+            if preferred.hasPrefix("zh") {
+                let traditional = ["zh-Hant", "zh-TW", "zh-HK", "zh-MO"].contains { preferred.hasPrefix($0) }
+                return traditional ? .zhHant : .zhHans
+            }
             let code = String(preferred.prefix(2))
             if let match = AppLanguage(rawValue: code), match != .system { return match }
         }
@@ -40,9 +51,17 @@ enum AppLanguage: String, Codable, CaseIterable, Identifiable {
         case .fr: return Translations.fr
         case .de: return Translations.de
         case .it: return Translations.it
+        case .nl: return Translations.nl
+        case .pl: return Translations.pl
+        case .tr: return Translations.tr
+        case .uk: return Translations.uk
+        case .ru: return Translations.ru
+        case .indonesian: return Translations.id
+        case .vi: return Translations.vi
         case .ja: return Translations.ja
         case .ko: return Translations.ko
         case .zhHans: return Translations.zhHans
+        case .zhHant: return Translations.zhHant
         }
     }
 }
@@ -74,6 +93,11 @@ extension ToolID {
         case .merge: return L("Merge")
         case .split: return L("Split")
         case .protect: return L("Protect")
+        case .unlock: return L("Unlock")
+        case .pages: return L("Pick Pages")
+        case .watermark: return L("Watermark")
+        case .numberPages: return L("Number")
+        case .fitSize, .fitVideo: return L("Fit Size")
         case .mute: return L("Mute")
         case .longImage: return L("One Image")
         case .frames: return L("Frames")
@@ -101,6 +125,11 @@ extension ToolID {
         case .merge: return L("Combine files into one PDF")
         case .split: return L("One PDF per page")
         case .protect: return L("Add a password")
+        case .unlock: return L("Remove the password")
+        case .pages: return L("Keep only the pages you want")
+        case .watermark: return L("Your text across every page")
+        case .numberPages: return L("Page numbers at the bottom")
+        case .fitSize, .fitVideo: return L("Make it small enough to send")
         case .mute: return L("Remove the audio track")
         case .longImage: return L("All pages as one tall picture")
         case .frames: return L("Every frame as a JPG, in a folder")

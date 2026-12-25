@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Needed by the generated Windows API calls (LibraryImport). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>KumquatApp</AssemblyName>
+    <RootNamespace>KumquatApp</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WPF0001;WFAC010;WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Windows Forms is only here for the tray icon; its names would clash with WPF's. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.Windows" />
+    <Using Include="System.Windows.Controls" />
+    <Using Include="System.Windows.Media" />
+    <Using Include="KumquatCore" />
+    <Using Include="KumquatCore.Loc" Static="true" />
+    <ProjectReference Include="..\Kumquat.Core\Kumquat.Core.csproj" />
+    <InternalsVisibleTo Include="Kumquat.Tests" />
+    <Resource Include="..\kumquat.ico" Link="kumquat.ico" />
+  </ItemGroup>
+</Project>

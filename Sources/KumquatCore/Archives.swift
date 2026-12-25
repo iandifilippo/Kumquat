@@ -8,9 +8,20 @@ public enum Archives {
     /// Packs files and folders into one ZIP, skipping Finder clutter.
     public static func zip(_ items: [URL], to output: URL) async throws {
         try? FileManager.default.removeItem(at: output)
-        for item in items {
+        var used: Set<String> = []
+        let staging = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: staging) }
+        for original in items {
+            // Two files called the same in different folders would replace each other inside the ZIP.
+            var item = original
+            let name = OutputPlanner.unique(staging.appendingPathComponent(original.lastPathComponent)) { used.contains($0.lastPathComponent.lowercased()) }.lastPathComponent
+            used.insert(name.lowercased())
+            if name != original.lastPathComponent {
+                item = staging.appendingPathComponent(name)
+                try FileManager.default.copyItem(at: original, to: item)
+            }
             // Each item is added relative to its own folder, so the ZIP has no long paths.
-            try await Engines.run(zipTool, ["-r", "-y", "-q", "-X", output.path, item.lastPathComponent,
+            try await Engines.run(zipTool, ["-r", "-y", "-q", "-X", output.path, "./" + item.lastPathComponent,
                                             "-x", "*.DS_Store", "-x", "__MACOSX/*"],
                                   currentDirectory: item.deletingLastPathComponent())
         }

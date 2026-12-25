@@ -170,6 +170,9 @@ final class SettingsStore: ObservableObject {
     @Published var preferLibreOffice: Bool = Defaults.load("preferLibreOffice", true) { didSet { Defaults.save("preferLibreOffice", preferLibreOffice) } }
     @Published var gifMaxSeconds: Double = Defaults.load("gifMaxSeconds", 15.0) { didSet { Defaults.save("gifMaxSeconds", gifMaxSeconds) } }
 
+    /// Largest file Fit Size may make, in MB.
+    @Published var targetMegabytes: Double = Defaults.load("targetMegabytes", 10.0) { didSet { Defaults.save("targetMegabytes", targetMegabytes) } }
+
     // Automation
     @Published var watchRules: [WatchRule] = Defaults.load("watchRules", [WatchRule]()) { didSet { Defaults.save("watchRules", watchRules) } }
     @Published var hotkeyEnabled: Bool = Defaults.load("hotkeyEnabled", true) { didSet { Defaults.save("hotkeyEnabled", hotkeyEnabled); Hotkey.shared.setEnabled(hotkeyEnabled) } }
@@ -185,7 +188,7 @@ final class SettingsStore: ObservableObject {
     /// Rarely used formats start hidden so the ring stays readable.
     static let defaultDisabled: [String] = [
         "convert.icns", "convert.psd", "convert.bmp", "convert.m4v", "convert.caf", "convert.odt",
-        "convert.html", "convert.plist", "convert.avi", "convert.rtf",
+        "convert.html", "convert.plist", "convert.avi", "convert.rtf", "convert.jsonl",
         "tool.grayscale", "tool.flip", "tool.zip",
     ]
 
@@ -210,6 +213,7 @@ final class SettingsStore: ObservableObject {
         o.framesPerSecond = framesPerSecond > 0 ? framesPerSecond : nil
         o.pdfCompression = pdfCompression
         o.preferLibreOffice = preferLibreOffice
+        o.targetBytes = Int64(targetMegabytes * 1_000_000)
         return o
     }
 

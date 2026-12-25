@@ -10,7 +10,7 @@ DEST="/Applications"
 
 echo "🍊 Installing Kumquat…"
 URL="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
-  | grep -o '"browser_download_url": *"[^"]*Kumquat[^"]*\.zip"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')"
+  | grep -o '"browser_download_url": *"[^"]*Kumquat[^"]*\.zip"' | grep -vi windows | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')"
 if [[ -z "$URL" ]]; then
   echo "Couldn't find a release to download. See https://github.com/$REPO/releases" >&2
   exit 1
