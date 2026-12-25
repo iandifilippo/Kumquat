@@ -17,8 +17,6 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-      - run: cd "$GITHUB_WORKSPACE/turbo" && cargo generate-lockfile # TEMP
-        shell: bash
       - name: Check translations
         run: python3 scripts/check-translations.py && python3 scripts/export-translations.py --check
       - name: Test
@@ -38,8 +36,6 @@ jobs:
       DOTNET_NOLOGO: 1
     steps:
       - uses: actions/checkout@v7
-      - run: cd "$GITHUB_WORKSPACE/turbo" && cargo generate-lockfile # TEMP
-        shell: bash
       - name: Test
         run: dotnet test windows/Kumquat.Tests -c Release
       - name: Build the app and installer
@@ -81,12 +77,5 @@ jobs:
         working-directory: turbo
     steps:
       - uses: actions/checkout@v7
-      - run: cd "$GITHUB_WORKSPACE/turbo" && cargo generate-lockfile # TEMP
-        shell: bash
       - run: cargo test --locked
-      - uses: actions/upload-artifact@v7 # TEMP
-        if: always() && matrix.os == 'macos-15'
-        with:
-          name: lock
-          path: turbo/Cargo.lock
       - run: cargo clippy --all-targets --locked -- -D warnings

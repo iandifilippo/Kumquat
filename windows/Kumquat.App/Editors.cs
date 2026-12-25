@@ -1,6 +1,7 @@
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using Path = System.IO.Path;
 using System.Windows.Threading;
 
 namespace KumquatApp;
@@ -130,7 +131,7 @@ static class Editors
         double ratio = 0;
         var canvas = new Canvas { Width = vw, Height = vh, ClipToBounds = true, Background = Brushes.Transparent, Cursor = Cursors.Cross };
         canvas.Children.Add(new Image { Source = Preview(image, 1600), Width = vw, Height = vh, Stretch = Stretch.Fill });
-        var shade = new Path { Fill = Theme.Solid(130, 0), IsHitTestVisible = false };
+        var shade = new System.Windows.Shapes.Path { Fill = Theme.Solid(130, 0), IsHitTestVisible = false };
         var frame = new Rectangle { Stroke = Brushes.White, StrokeThickness = 2, IsHitTestVisible = false };
         canvas.Children.Add(shade);
         canvas.Children.Add(frame);

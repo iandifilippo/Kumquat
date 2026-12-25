@@ -16,7 +16,6 @@
     <ApplicationIcon>$(MSBuildThisFileDirectory)kumquat.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <!-- WPF projects leave this one out of the implicit usings. -->
-    <Using Include="System.IO" />
+    <Compile Include="$(MSBuildThisFileDirectory)GlobalUsings.cs" Link="GlobalUsings.cs" />
   </ItemGroup>
 </Project>
