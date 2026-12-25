@@ -23,6 +23,11 @@
     hero_sub: "Un conversor de archivos gratuito que vive dentro de tu arrastrar y soltar. Agarra cualquier archivo, muévelo un poco, pulsa Mayúsculas y suéltalo sobre un formato. Imágenes, PDF, documentos, video y audio, convertidos ahí mismo en tu equipo.",
     btn_download: "Descargar",
     btn_github: "Ver en GitHub",
+    btn_try: "Pruébalo aquí",
+    try_title: "Pruébalo con tus propios archivos",
+    try_text: "<span class='for-mouse'>Arrastra una foto, un video, un audio o una hoja CSV a cualquier parte de esta página y pulsa <kbd>⇧</kbd>.</span><span class='for-touch'>Elige una foto, un video, un audio o una hoja CSV y toca un formato.</span> Se convierte aquí mismo, en tu navegador, sin instalar ni subir nada.",
+    try_choose: "Elegir un archivo",
+    try_sample: "Usar una imagen de prueba",
     meta_free: "Gratis y de código abierto",
     meta_langs: "17 idiomas",
     install_label: "O instálalo con una línea, en Terminal en Mac o en PowerShell en Windows:",
@@ -73,7 +78,7 @@
 
     fmt_eyebrow: "Qué convierte",
     fmt_title: "Casi todo lo que puedas arrastrar.",
-    fmt_lead: "Funciona con lo que tu equipo ya trae. No hay nada extra que instalar y nada se envía a ningún sitio.",
+    fmt_lead: "Funciona con lo que tu equipo ya trae. Casi todo va sin instalar nada más, y nada se envía a ningún sitio.",
     lbl_in: "Suelta",
     lbl_out: "Obtén",
     lbl_tools: "Herramientas",
@@ -97,6 +102,11 @@
     t_rotate: "Rotar",
     t_flip: "Voltear",
     t_bw: "Blanco y negro",
+    t_fit: "Ajustar tamaño",
+    t_pages: "Elegir páginas",
+    t_mark: "Marca de agua",
+    t_number: "Numerar páginas",
+    t_unlock: "Desbloquear",
     t_merge: "Combinar",
     t_split: "Dividir",
     t_protect: "Proteger con contraseña",
@@ -111,8 +121,9 @@
     f_data_note: "De cualquiera de ellos a cualquier otro, además de una tabla limpia que puedes imprimir o compartir.",
     eng_eyebrow: "Motores opcionales",
     eng_title: "¿Tienes FFmpeg, LibreOffice o Ghostscript?",
-    eng_text: "Kumquat no los necesita. Pero si ya tienes alguno instalado (con Homebrew, winget o con el instalador de LibreOffice), lo detecta y añade más formatos al anillo.",
+    eng_text: "Kumquat funciona sin ellos. Si ya tienes alguno instalado (con Homebrew, winget o con el instalador de LibreOffice), lo detecta y añade más formatos al anillo. En Windows, el video y el audio necesitan FFmpeg.",
     eng_lo: "Excel, PowerPoint y Word con todo su formato",
+    eng_webp: "WebP y JPEG XL en el Mac",
     eng_gs: "Compresión de PDF más potente",
 
     ways_eyebrow: "Sin arrastrar",
@@ -147,7 +158,7 @@
     o6_t: "Dónde y cómo se guarda",
     o6_d: "Junto al original, en una subcarpeta o en la carpeta que elijas, con tus propios ajustes de calidad.",
     o7_t: "Tu idioma",
-    o7_d: "English, Español, Português, Français, Deutsch, Italiano, 日本語, 한국어 y 简体中文. Más traducciones son bienvenidas en GitHub.",
+    o7_d: "17 idiomas: español, inglés, portugués, francés, alemán, italiano, japonés, coreano, chino y más. Otras traducciones son bienvenidas en GitHub.",
     settings_alt: "Ventana de Ajustes de Kumquat en el panel Apariencia, con una vista previa del anillo y muestras de temas",
     settings_cap: "Ajustes → Apariencia, con una vista previa del anillo en vivo.",
 
@@ -207,7 +218,32 @@
         busy: "Converting…", done: "Done! Try another file"
       },
       smaller: "smaller", clip: "Text copied to clipboard", from: "from",
-      show: "Show in Finder", open: "Open", undo: "Undo"
+      show: "Show in Finder", open: "Open", undo: "Undo",
+      live: {
+        shift: "Now tap ⇧ Shift", shiftSub: "Keep holding the file. Or just wait a moment.",
+        drop: "Drop it on a format", dropSub: "⇧ switches between Convert and Tools",
+        any: "Drop it here", anySub: "Then choose what it becomes",
+        many: "{n} files", files: "Files", pick: "What should it become? Pick a slice.",
+        busy: "Converting…", done: "Done!", close: "Close",
+        local: "Your files stay in this browser. Nothing is uploaded.",
+        save: "Save", saveAll: "Save all as ZIP", again: "Convert to something else", other: "Another file",
+        app: "Want it in every drag, with 60+ formats?", get: "Get the free app", star: "Star it on GitHub",
+        first: "This page makes GIFs of the first {n} seconds. The app goes up to a minute.",
+        still: "Only the first frame of an animation is kept here.",
+        some: "Files that couldn't be converted: {n}",
+        sample: "Kumquats.jpg", sorry: "That didn't work",
+        err: {
+          decode: "Your browser can't open this kind of file. The Kumquat app opens many more.",
+          encode: "Your browser can't make this format. Try another slice, or the Kumquat app.",
+          sound: "No sound was found, or your browser can't play this format.",
+          read: "The file couldn't be read. Folders don't work here, but they do in the app.",
+          big: "It's too big for a browser tab. The Kumquat app can handle it.",
+          small: "It's already as small as it gets",
+          other: "Something went wrong with this file. Try another slice."
+        },
+        tl: { compress: "Compress", resize: "Half size", rotate: "Rotate", flip: "Flip", bw: "B&W", metadata: "Metadata" },
+        words: { compress: "Compressed", rotate: "Rotated", flip: "Flipped", bw: "B&W", metadata: "Clean", files: "Files" }
+      }
     },
     es: {
       title: "Kumquat — Conversor de archivos gratis para Mac y Windows",
@@ -226,7 +262,32 @@
         busy: "Convirtiendo…", done: "¡Listo! Prueba con otro archivo"
       },
       smaller: "menos", clip: "Texto copiado al portapapeles", from: "de",
-      show: "Mostrar en Finder", open: "Abrir", undo: "Deshacer"
+      show: "Mostrar en Finder", open: "Abrir", undo: "Deshacer",
+      live: {
+        shift: "Ahora pulsa ⇧ Mayúsculas", shiftSub: "Sin soltar el archivo. O espera un momento.",
+        drop: "Suéltalo sobre un formato", dropSub: "⇧ cambia entre Convertir y Herramientas",
+        any: "Suéltalo aquí", anySub: "Después eliges en qué se convierte",
+        many: "{n} archivos", files: "Archivos", pick: "¿En qué lo convertimos? Elige una porción.",
+        busy: "Convirtiendo…", done: "¡Listo!", close: "Cerrar",
+        local: "Tus archivos se quedan en este navegador. No se sube nada.",
+        save: "Guardar", saveAll: "Guardar todo en un ZIP", again: "Convertir a otra cosa", other: "Otro archivo",
+        app: "¿Lo quieres en cada arrastre, con más de 60 formatos?", get: "Descarga la app gratis", star: "Dale una estrella en GitHub",
+        first: "Esta página hace GIF de los primeros {n} segundos. La app llega hasta un minuto.",
+        still: "De una animación, aquí solo se conserva el primer fotograma.",
+        some: "Archivos que no se pudieron convertir: {n}",
+        sample: "Kumquats.jpg", sorry: "No ha funcionado",
+        err: {
+          decode: "Tu navegador no puede abrir este tipo de archivo. La app de Kumquat abre muchos más.",
+          encode: "Tu navegador no puede crear este formato. Prueba con otra porción o con la app de Kumquat.",
+          sound: "No tiene sonido, o tu navegador no puede reproducir este formato.",
+          read: "No se pudo leer el archivo. Las carpetas no funcionan aquí, pero sí en la app.",
+          big: "Es demasiado grande para una pestaña del navegador. La app de Kumquat sí puede.",
+          small: "Ya no se puede hacer más pequeño",
+          other: "Algo falló con este archivo. Prueba con otra porción."
+        },
+        tl: { compress: "Comprimir", resize: "Mitad", rotate: "Rotar", flip: "Voltear", bw: "B/N", metadata: "Metadatos" },
+        words: { compress: "comprimido", rotate: "rotado", flip: "volteado", bw: "en blanco y negro", metadata: "sin metadatos", files: "Archivos" }
+      }
     }
   };
 
@@ -255,6 +316,10 @@
     addbg: '<rect x="1.8" y="4.2" width="10" height="8.6" rx="1.6"/><path d="M4.4 2.2h8.4a1.4 1.4 0 011.4 1.4v7"/>',
     split: '<rect x="3" y="1.8" width="10" height="5.2" rx="1.2"/><rect x="3" y="9" width="10" height="5.2" rx="1.2"/>',
     lock: '<rect x="3" y="7" width="10" height="7" rx="1.6"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
+    flip: '<path d="M8 2v12" stroke-dasharray="2 1.8"/><path d="M5.5 4.5v7l-4 0zM10.5 4.5v7l4 0z"/>',
+    bw: '<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 010 11.6z" fill="currentColor"/>',
+    zip: '<rect x="2" y="2.5" width="12" height="3.6" rx="1"/><path d="M3.2 6.1v6a1.4 1.4 0 001.4 1.4h6.8a1.4 1.4 0 001.4-1.4v-6M6.6 8.8h2.8"/>',
+    table: '<rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M2 6.5h12M2 9.8h12M6.2 3v10"/>',
     mute: '<path d="M2.5 6h2.4L8.4 3v10L4.9 10H2.5z"/><path d="M11 6.2l3 3.6M14 6.2l-3 3.6"/>'
   };
   function icon(name) {
@@ -264,9 +329,9 @@
   var BADGE = { pdf: "#E5484D", docx: "#2F6BF2", md: "#6B6B78", txt: "#6B6B78", rtf: "#8A5CF6", html: "#E8762B", epub: "#2BA36B", m4a: "#F2557A", mov: "#5B5BD6", mp4: "#5B5BD6" };
   function fileSVG(ext) {
     ext = String(ext).toLowerCase();
-    var isImg = /^(heic|jpg|png|avif|tiff|gif|ico)$/.test(ext);
+    var isImg = /^(heic|jpg|png|webp|bmp|avif|tiff|gif|ico)$/.test(ext);
     var isVid = /^(mov|mp4)$/.test(ext);
-    var isAud = ext === "m4a";
+    var isAud = ext === "m4a" || ext === "wav";
     var s = '<svg viewBox="0 0 46 58" aria-hidden="true">' +
       '<path d="M7 1h22l16 16v36a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4z" fill="#fff" stroke="rgba(0,0,0,.14)"/>' +
       '<path d="M29 1v12a4 4 0 0 0 4 4h12" fill="#EEE8E3" stroke="rgba(0,0,0,.12)"/>';
@@ -459,6 +524,12 @@
       prog.style.transition = "stroke-dashoffset " + ms + "ms cubic-bezier(.45,.05,.35,1)";
       prog.style.strokeDashoffset = "0";
       return new Promise(function (res) { setTimeout(res, reduce ? 0 : ms); });
+    };
+    /** Shows real progress, 0 to 1, where `progress` plays a fixed time. */
+    api.track = function (p) {
+      el.classList.add("busy");
+      prog.style.transition = "stroke-dashoffset .25s ease";
+      prog.style.strokeDashoffset = String(100 - 100 * Math.max(0, Math.min(1, p)));
     };
     api.done = function () { el.classList.add("done"); };
     api.reset = function () {
@@ -887,6 +958,7 @@
       relang: relang,
       active: function () { return (S.mode === "user" || S.mode === "kbd") && (S.state === "drag" || S.state === "ring"); },
       shift: shift,
+      pause: function () { stopAuto(); scheduleResume(); },
       touched: function () { return userTouched; }
     };
   })();
@@ -978,9 +1050,408 @@
     };
   })();
 
+  /* =====================================================================
+     The real thing: your own files, converted in this tab by convert.js
+     ===================================================================== */
+  var Live = (function () {
+    var K = window.KumquatConvert;
+    if (!K || !window.Blob || !Blob.prototype.arrayBuffer || !window.Promise) { document.documentElement.classList.add("no-live"); return null; }
+
+    var ICONS = { image: "img", video: "film", audio: "wave", table: "table", markdown: "text", other: "doc" };
+    var CONV = {
+      image: [["jpg", "JPG", "img"], ["png", "PNG", "img"], ["webp", "WebP", "img"], ["pdf", "PDF", "doc"], ["gif", "GIF", "gif"], ["tiff", "TIFF", "img"], ["bmp", "BMP", "img"], ["ico", "ICO", "ico"]],
+      video: [["gif", "GIF", "gif"], ["still", "PNG", "img"], ["wav", "WAV", "wave"]],
+      audio: [["wav", "WAV", "wave"]],
+      table: [["xlsx", "Excel", "table"], ["csv", "CSV", "table"], ["json", "JSON", "text"], ["tsv", "TSV", "table"], ["html", "HTML", "text"]],
+      markdown: [["html", "HTML", "text"]],
+      other: []
+    };
+    var TOOLS = [["compress", "compress"], ["resize", "resize"], ["rotate", "rotate"], ["flip", "flip"], ["bw", "bw"], ["metadata", "meta"]];
+
+    var webp = true;
+    (function () {
+      var c = document.createElement("canvas"); c.width = c.height = 1;
+      try { webp = c.toDataURL("image/webp").indexOf("data:image/webp") === 0; } catch (e) {}
+    })();
+
+    var box = document.createElement("div");
+    box.className = "live";
+    box.hidden = true;
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-labelledby", "live-title");
+    box.innerHTML =
+      '<div class="live-head"><h2 id="live-title" tabindex="-1"></h2><p id="live-sub"></p></div>' +
+      '<div class="live-ring"></div>' +
+      '<div class="live-options sr-only"></div>' +
+      '<div class="live-card" hidden></div>' +
+      '<p class="live-foot"></p>' +
+      '<p class="sr-only" role="status"></p>' +
+      '<button type="button" class="live-close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>';
+    document.body.appendChild(box);
+    var title = $("#live-title", box), sub = $("#live-sub", box), host = $(".live-ring", box), options = $(".live-options", box);
+    var card = $(".live-card", box), foot = $(".live-foot", box), status = $("[role=status]", box), close = $(".live-close", box);
+    var ring = Ring(host);
+    var input = document.createElement("input");
+    input.type = "file"; input.multiple = true; input.hidden = true;
+    document.body.appendChild(input);
+
+    // state: idle → over (a drag from outside is on the page) → pick → busy → done
+    var S = { state: "idle", files: [], kind: "other", exts: [], x: 0, y: 0, cx: 0, cy: 0, ring: false, shift: null, seq: 0, urls: [], back: null, before: null };
+    var timers = { gone: 0, open: 0 };
+
+    function L() { return T().live; }
+    function plain(ext) { return ext.replace(/^jpeg$/, "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 5) || L().files; }
+
+    function kindOfAll(kinds) {
+      return kinds.length && kinds.every(function (k) { return k === kinds[0]; }) ? kinds[0] : "other";
+    }
+    function itemsNow() {
+      var same = S.exts.length === 1 ? S.exts[0].replace(/^(jpeg|jfif)$/, "jpg").replace(/^tif$/, "tiff") : "";
+      var conv = CONV[S.kind].filter(function (c) { return c[0] !== same && (c[0] !== "webp" || webp); });
+      var tools = S.kind === "image" ? TOOLS : [];
+      var zip = { id: "zip", label: "ZIP", icon: "zip" };
+      conv = conv.map(function (c) { return { id: c[0], label: c[1], icon: c[2] }; });
+      tools = tools.map(function (c) { return { id: c[0], label: L().tl[c[0]], icon: c[1] }; });
+      if (tools.length) tools.push(zip); else conv.push(zip);
+      return [conv, tools];
+    }
+    function idle() {
+      return { icon: ICONS[S.kind], label: S.exts.length === 1 && S.exts[0] ? plain(S.exts[0]).toUpperCase() : L().files };
+    }
+
+    function size() { return Math.max(230, Math.min(380, innerWidth - 28, innerHeight - 250)); }
+    function place(x, y) {
+      var d = size();
+      ring.el.style.setProperty("--d", d + "px");
+      S.cx = clamp(x, d / 2 + 14, innerWidth - d / 2 - 14);
+      S.cy = clamp(y, d / 2 + 14, innerHeight - d / 2 - 60);
+      host.style.left = S.cx + "px"; host.style.top = S.cy + "px";
+    }
+    function openRing(x, y) {
+      clearTimeout(timers.open);
+      ring.set(itemsNow(), idle());
+      ring.reset();
+      place(x, y);
+      ring.el.classList.remove("closing");
+      void ring.el.offsetWidth;
+      ring.el.classList.add("open");
+      S.ring = true;
+    }
+    function closeRing() {
+      ring.el.classList.remove("open");
+      S.ring = false;
+    }
+    function center() { place(innerWidth / 2, Math.max(innerHeight / 2 + 20, 0)); }
+
+    function show() {
+      if (box.hidden) {
+        S.back = document.activeElement;
+        box.hidden = false;
+        document.documentElement.classList.add("live-open");
+        void box.offsetWidth;
+      }
+      box.classList.add("on");
+      box.setAttribute("data-state", S.state);
+    }
+    function hide() {
+      clearTimeout(timers.open); clearTimeout(timers.gone);
+      S.seq++; S.state = "idle"; S.files = []; S.shift = null;
+      closeRing();
+      box.classList.remove("on");
+      document.documentElement.classList.remove("live-open");
+      box.hidden = true;
+      card.hidden = true; card.textContent = "";
+      ring.reset();
+      S.urls.forEach(function (u) { URL.revokeObjectURL(u); });
+      S.urls = [];
+      if (S.back && S.back.focus) S.back.focus({ preventScroll: true });
+      S.back = null;
+    }
+
+    function words() {
+      var t = L(), n = S.files.length;
+      close.setAttribute("aria-label", t.close);
+      foot.textContent = t.local;
+      if (S.state === "over") {
+        title.textContent = S.ring ? t.drop : t.shift;
+        sub.textContent = S.ring ? t.dropSub : t.shiftSub;
+      } else if (S.state === "pick") {
+        title.textContent = n === 1 ? S.files[0].name : t.many.replace("{n}", n);
+        sub.textContent = t.pick;
+      } else if (S.state === "busy") {
+        title.textContent = t.busy; sub.textContent = "";
+      }
+    }
+
+    /* ---- choosing a slice ---- */
+    function fillOptions() {
+      options.textContent = "";
+      ring.items[ring.page].forEach(function (it, i) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = it.label;
+        b.addEventListener("focus", function () { ring.highlight(i); });
+        b.addEventListener("click", function () { convert(ring.items[ring.page][i]); });
+        options.appendChild(b);
+      });
+      if (ring.items[1].length) {
+        var p = document.createElement("button");
+        p.type = "button"; p.textContent = ring.page ? T().convert : T().tools;
+        p.addEventListener("focus", function () { ring.highlight(-1); });
+        p.addEventListener("click", function () { flip(true); });
+        options.appendChild(p);
+      }
+    }
+    function flip(focus) {
+      if (!ring.toggle()) return;
+      setTimeout(function () {
+        if (S.state === "over") { point(S.x, S.y); return; }
+        if (S.state !== "pick") return;
+        fillOptions();
+        if (focus && options.firstChild) options.firstChild.focus();
+      }, 200);
+    }
+    function point(x, y) {
+      S.x = x; S.y = y;
+      var h = S.ring ? ring.hit(x - S.cx, y - S.cy) : -1;
+      ring.highlight(h >= 0 ? h : -1);
+      return h;
+    }
+
+    function take(files) {
+      S.files = files;
+      S.exts = files.map(function (f) { return K.extension(f.name); }).filter(function (e, i, a) { return a.indexOf(e) === i; });
+      S.kind = kindOfAll(files.map(function (f) { return K.kindOf(f.name, f.type); }));
+    }
+    /** Files are here: show the ring in the middle and let people click, tap or use the keyboard. */
+    function pick(files) {
+      if (!files.length) return;
+      S.seq++;
+      take(files);
+      S.state = "pick";
+      card.hidden = true;
+      show(); center();
+      openRing(S.cx, S.cy);
+      fillOptions(); words();
+      title.focus({ preventScroll: true });
+    }
+
+    function convert(item) {
+      if (!item || S.state === "busy") return;
+      var seq = ++S.seq, files = S.files, began = Date.now();
+      S.state = "busy";
+      show(); words();
+      options.textContent = "";
+      title.focus({ preventScroll: true });
+      var i = ring.items[ring.page].indexOf(item);
+      ring.highlight(i);
+      ring.track(0.04);
+      Object.assign(K.words, L().words);
+      K.run(item.id, files, function (p) { if (seq === S.seq) ring.track(0.04 + p * 0.96); }, function () { return seq !== S.seq; }).then(function (out) {
+        // Long enough to see what happened, even when it took no time.
+        return wait(reduce ? 0 : 450 - (Date.now() - began)).then(function () {
+          if (seq !== S.seq) return;
+          ring.track(1); ring.done();
+          return wait(reduce ? 0 : 520).then(function () { if (seq === S.seq) result(out, item); });
+        });
+      }).catch(function (e) { if (seq === S.seq) problem(e && e.code); });
+    }
+    function wait(ms) { return new Promise(function (r) { setTimeout(r, Math.max(0, ms)); }); }
+
+    /* ---- what came out ---- */
+    function el(tag, cls, text) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = text;
+      return n;
+    }
+    /** In a new tab, so the converted file isn't lost. */
+    function link(cls, text, href) { var a = el("a", cls, text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; }
+    function button(cls, text, f) { var b = el("button", cls, text); b.type = "button"; b.addEventListener("click", f); return b; }
+    function sizeOf(b) { return b < 1000 ? b + " B" : fmtSize(b); }
+
+    function endCard(buttons) {
+      var t = L(), row = el("div", "live-btns"), more = el("p", "live-more");
+      buttons.forEach(function (b) { row.appendChild(b); });
+      card.appendChild(row);
+      more.appendChild(document.createTextNode(t.app + " "));
+      more.appendChild(link("", t.get, "https://github.com/iandifilippo/Kumquat/releases/latest"));
+      more.appendChild(document.createTextNode(" · "));
+      more.appendChild(link("", t.star, "https://github.com/iandifilippo/Kumquat"));
+      card.appendChild(more);
+      closeRing();
+      S.state = "done";
+      show();
+      card.hidden = false;
+      title.focus({ preventScroll: true });
+    }
+    function result(out) {
+      var t = L(), save = [];
+      card.textContent = "";
+      var before = out.reduce(function (n, r) { return n + r.from; }, 0), after = out.reduce(function (n, r) { return n + r.blob.size; }, 0);
+      title.textContent = t.done;
+      sub.textContent = sizeOf(before) + " → " + sizeOf(after) + (after < before * 0.95 ? " · " + Math.round((1 - after / before) * 100) + (current === "es" ? " % " : "% ") + T().smaller : "");
+      var list = el("div", "live-files" + (out.length === 1 ? " one" : ""));
+      out.forEach(function (r) {
+        var url = URL.createObjectURL(r.blob), a = el("a", "live-file"), pic = el("span", "live-pic"), txt = el("span", "live-name");
+        S.urls.push(url);
+        a.href = url; a.download = r.name;
+        if (/^(jpg|png|webp|gif|bmp|ico)$/.test(r.ext)) {
+          var img = el("img"); img.src = url; img.alt = ""; pic.appendChild(img);
+        } else pic.innerHTML = fileSVG(r.ext);
+        txt.appendChild(el("b", "", r.name));
+        txt.appendChild(el("small", "", sizeOf(r.blob.size)));
+        a.appendChild(pic); a.appendChild(txt);
+        list.appendChild(a); save.push(a);
+      });
+      card.appendChild(list);
+      if (out.some(function (r) { return r.note === "still"; })) card.appendChild(el("p", "live-note", t.still));
+      if (out.some(function (r) { return r.note === "first"; })) card.appendChild(el("p", "live-note", t.first.replace("{n}", K.GIF_SECONDS)));
+      if (out.failed) card.appendChild(el("p", "live-note", t.some.replace("{n}", out.failed)));
+      var main = button("btn btn-primary", out.length > 1 ? t.saveAll : t.save, function () {
+        if (out.length === 1) { save[0].click(); return; }
+        main.disabled = true;
+        K.run("zip", out.map(function (r) { return new File([r.blob], r.name); })).then(function (z) {
+          var a = el("a"), url = URL.createObjectURL(z[0].blob);
+          S.urls.push(url);
+          a.href = url; a.download = "Kumquat.zip"; a.click();
+        }).catch(function () {}).then(function () { main.disabled = false; });
+      });
+      var files = S.files;
+      endCard([main, button("btn btn-ghost", t.again, function () { pick(files); }), button("btn btn-ghost", t.other, function () { input.click(); })]);
+      status.textContent = t.done + " " + sub.textContent;
+    }
+    function problem(code) {
+      var t = L(), files = S.files;
+      ring.reset();
+      card.textContent = "";
+      title.textContent = code === "small" ? t.err.small : t.sorry;
+      sub.textContent = code === "small" ? "" : t.err[code] || t.err.other;
+      endCard([button("btn btn-primary", t.again, function () { pick(files); }), button("btn btn-ghost", t.other, function () { input.click(); })]);
+      status.textContent = title.textContent + " " + sub.textContent;
+    }
+
+    /* ---- a file dragged in from the computer ---- */
+    var inside = false; // Dragging a picture of the page itself isn't a file.
+    document.addEventListener("dragstart", function () { inside = true; });
+    document.addEventListener("dragend", function () { inside = false; });
+    function hasFiles(e) { return !inside && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0; }
+
+    /** The drag went away without a drop: back to what was there. */
+    function leave() {
+      var b = S.before;
+      S.before = null;
+      clearTimeout(timers.open);
+      if (!b) { hide(); return; }
+      if (b.state === "pick") { pick(b.files); return; }
+      take(b.files);
+      closeRing();
+      S.state = "done"; show();
+      title.textContent = b.title; sub.textContent = b.sub;
+      card.hidden = false;
+    }
+
+    document.addEventListener("dragover", function (e) {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (S.state === "busy") { e.dataTransfer.dropEffect = "none"; return; }
+      e.dataTransfer.dropEffect = "copy";
+      clearTimeout(timers.gone);
+      timers.gone = setTimeout(function () { if (S.state === "over") leave(); }, 900);
+      if (S.state !== "over") {
+        if (Demo) Demo.pause();
+        S.before = S.state === "idle" ? null : { state: S.state, files: S.files, title: title.textContent, sub: sub.textContent };
+        S.seq++;
+        S.state = "over"; S.shift = e.shiftKey;
+        card.hidden = true; closeRing();
+        // Browsers tell the type of what is being dragged, not its name. Unknown ones are asked about after the drop.
+        var items = Array.prototype.filter.call(e.dataTransfer.items || [], function (i) { return i.kind === "file"; });
+        S.kind = kindOfAll(items.map(function (i) { return K.kindOf("", i.type); }));
+        var mime = items.map(function (i) { return (/^image\/([a-z]{3,})/.exec(i.type) || [])[1] || ""; });
+        S.exts = mime.length && mime.every(function (m) { return m === mime[0]; }) ? [mime[0]] : [];
+        show(); words();
+        if (S.kind !== "other") timers.open = setTimeout(function () { if (S.state === "over" && !S.ring) { openRing(S.x, S.y); words(); } }, 1400);
+        else { title.textContent = L().any; sub.textContent = L().anySub; }
+      }
+      S.x = e.clientX; S.y = e.clientY;
+      if (e.shiftKey && S.shift === false && S.kind !== "other") {
+        if (S.ring) flip(); else { openRing(S.x, S.y); words(); }
+      }
+      S.shift = e.shiftKey;
+      point(S.x, S.y);
+    });
+    document.addEventListener("dragenter", function (e) { if (hasFiles(e)) e.preventDefault(); });
+    document.addEventListener("drop", function (e) {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      clearTimeout(timers.gone); clearTimeout(timers.open);
+      if (S.state === "busy") return;
+      var files = Array.prototype.slice.call(e.dataTransfer.files);
+      if (!files.length) { leave(); return; }
+      var h = S.ring ? point(e.clientX, e.clientY) : -1, item = ring.current(), kind = S.kind;
+      take(files);
+      // The names can say more than the types did; then the slice under the cursor may not be there any more.
+      if (S.state === "over" && h >= 0 && item && S.kind === kind) convert(item); else pick(files);
+    });
+
+    /* ---- clicks, taps, keys, paste ---- */
+    ring.el.addEventListener("pointermove", function (e) { if (S.state === "pick") point(e.clientX, e.clientY); });
+    ring.el.addEventListener("pointerleave", function () { if (S.state === "pick") ring.highlight(-1); });
+    ring.el.addEventListener("click", function (e) {
+      if (S.state !== "pick") return;
+      if (e.target.closest(".kring-pill")) { flip(); return; }
+      if (point(e.clientX, e.clientY) >= 0) convert(ring.current());
+    });
+    close.addEventListener("click", hide);
+    box.addEventListener("click", function (e) { if (e.target === box && (S.state === "pick" || S.state === "done")) hide(); });
+    window.addEventListener("resize", function () { if (S.state === "pick" || S.state === "busy") center(); });
+
+    var alone = false; // Shift on its own turns the page; Shift + Tab doesn't.
+    document.addEventListener("keydown", function (e) {
+      if (S.state === "idle") return;
+      alone = e.key === "Shift" && !e.repeat;
+      if (e.key === "Escape") { e.preventDefault(); hide(); }
+      else if (e.key === "Tab") {
+        var all = $$("button, a[href]", box).filter(function (n) { return n.getClientRects().length && !n.disabled; });
+        var at = all.indexOf(document.activeElement);
+        if (e.shiftKey ? at <= 0 : at === all.length - 1) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus(); }
+      } else if (S.state === "pick" && /^Arrow/.test(e.key)) {
+        e.preventDefault();
+        var n = ring.count(), step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+        options.children[ring.hl < 0 ? (step > 0 ? 0 : n - 1) : (ring.hl + step + n) % n].focus();
+      }
+    });
+    document.addEventListener("keyup", function (e) {
+      if (e.key === "Shift" && alone && S.state === "pick") flip(options.contains(document.activeElement));
+      alone = false;
+    });
+    document.addEventListener("paste", function (e) {
+      var files = Array.prototype.slice.call((e.clipboardData && e.clipboardData.files) || []);
+      if (files.length && S.state !== "busy") { e.preventDefault(); pick(files); }
+    });
+    input.addEventListener("change", function () {
+      var files = Array.prototype.slice.call(input.files);
+      input.value = "";
+      if (files.length) pick(files);
+    });
+    $$("[data-live=choose]").forEach(function (b) { b.addEventListener("click", function () { input.click(); }); });
+    $$("[data-live=sample]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        fetch("assets/sample.jpg").then(function (r) { if (!r.ok) throw 0; return r.blob(); }).then(function (blob) {
+          pick([new File([blob], L().sample, { type: "image/jpeg" })]);
+        }).catch(function () { input.click(); });
+      });
+    });
+
+    return {
+      active: function () { return S.state !== "idle"; },
+      relang: function () { if (S.state !== "idle") hide(); }
+    };
+  })();
+
   // Shift anywhere on the page: drives the demo while dragging, otherwise flips the visible ring.
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "Shift" || e.repeat) return;
+    if (e.key !== "Shift" || e.repeat || (Live && Live.active())) return;
     var tag = (e.target && e.target.tagName) || "";
     if (/INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable)) return;
     if (Demo && Demo.active()) { Demo.shift(); return; }
@@ -1166,6 +1637,7 @@
     if (!first && prev === current) return;
     if (Demo) Demo.relang();
     if (Explorer) Explorer.relang();
+    if (Live) Live.relang();
   }
 
   function savedLang() {

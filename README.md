@@ -19,6 +19,10 @@ Images, PDFs, documents, video and audio, converted and edited without opening a
 [![CI](https://img.shields.io/github/actions/workflow/status/iandifilippo/Kumquat/ci.yml?style=flat-square&label=tests)](https://github.com/iandifilippo/Kumquat/actions/workflows/ci.yml)
 ![Price: free](https://img.shields.io/badge/price-free-4ADE80?style=flat-square)
 
+### [▶ Try the ring in your browser](https://iandifilippo.github.io/Kumquat/#try)
+
+Drop a file on the page and convert it there. Nothing to install, nothing uploaded.
+
 **[Website](https://iandifilippo.github.io/Kumquat/)** · [Install](#install) · [How it works](#how-to-use) · [What it converts](#what-it-converts) · [Engines](#optional-engines) · [Automation](#automation-and-command-line) · [Make it yours](#make-it-yours) · [FAQ](#faq)
 
 <code>curl -fsSL https://raw.githubusercontent.com/iandifilippo/Kumquat/main/install.sh | bash</code>

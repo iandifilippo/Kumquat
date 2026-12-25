@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumquat — Free file converter for Mac and Windows</title>
-<meta name="description" content="Kumquat is a free, open-source app for Mac and Windows. Grab any file, move it a little, tap Shift, and drop it on a ring of formats to convert it. Images, PDFs, documents, video and audio, all converted on your Mac.">
+<meta name="description" content="Kumquat is a free, open-source app for Mac and Windows. Grab any file, move it a little, tap Shift, and drop it on a ring of formats to convert it. Images, PDFs, documents, video and audio, all converted on your own computer.">
 <meta name="theme-color" content="#FFF8F1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0E0B0A" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -31,7 +31,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="site/kumquat.css">
+<link rel="stylesheet" href="site/kumquat.css?v=3">
 <script>document.documentElement.classList.add("js");</script>
 </head>
 <body>
@@ -83,6 +83,10 @@
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span data-i18n="btn_download">Download</span>
         </a>
+        <button type="button" class="btn btn-ghost btn-lg live-only" data-live="choose">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="2"/></svg>
+          <span data-i18n="btn_try">Try it here</span>
+        </button>
         <a class="btn btn-ghost btn-lg" href="https://github.com/iandifilippo/Kumquat">
           <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
           <span data-i18n="btn_github">View on GitHub</span>
@@ -140,6 +144,18 @@
         </div>
       </div>
       <p class="demo-caption" data-i18n="demo_caption">Live demo. Drag a file on the desktop above, tap <kbd>⇧</kbd> while you hold it, and drop it on a slice. On a phone the ring opens by itself.</p>
+
+      <!-- Shown when the browser can convert files itself; the ring that opens is made in kumquat.js. -->
+      <div class="try card" id="try">
+        <div>
+          <h2 data-i18n="try_title">Try it with your own files</h2>
+          <p data-i18n="try_text"><span class="for-mouse">Drag a photo, a video, a sound or a CSV anywhere onto this page and tap <kbd>⇧</kbd>.</span><span class="for-touch">Pick a photo, a video, a sound or a CSV and tap a format.</span> It's converted right here, in your browser. Nothing to install, nothing uploaded.</p>
+        </div>
+        <div class="try-btns">
+          <button type="button" class="btn btn-primary" data-live="choose" data-i18n="try_choose">Choose a file</button>
+          <button type="button" class="link-btn" data-live="sample" data-i18n="try_sample">Use a sample picture</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -148,7 +164,7 @@
     <div class="wrap">
       <div class="stats" data-stagger>
         <div class="stat reveal"><b>60+</b><span data-i18n="st1">formats, built in</span></div>
-        <div class="stat reveal"><b>9</b><span data-i18n="st2">languages</span></div>
+        <div class="stat reveal"><b>17</b><span data-i18n="st2">languages</span></div>
         <div class="stat reveal"><b>0</b><span data-i18n="st3">uploads, accounts or trackers</span></div>
         <div class="stat reveal"><b>MIT</b><span data-i18n="st4">free and open source</span></div>
       </div>
@@ -273,12 +289,12 @@
       <div class="section-head center reveal">
         <span class="eyebrow" data-i18n="fmt_eyebrow">What it converts</span>
         <h2 data-i18n="fmt_title">Almost anything you can drag.</h2>
-        <p class="lead" data-i18n="fmt_lead">Built on what your computer already has. Nothing extra to install, nothing sent anywhere.</p>
+        <p class="lead" data-i18n="fmt_lead">Built on what your computer already has. Most of it needs nothing extra, and nothing is sent anywhere.</p>
       </div>
     </div>
 
     <div class="marquee reveal" aria-hidden="true">
-      <div class="mq-row"><div class="mq-track" data-mq="HEIC JPG PNG AVIF TIFF GIF BMP ICO ICNS PSD SVG RAW PDF DOCX RTF HTML EPUB ODT Markdown TXT"></div></div>
+      <div class="mq-row"><div class="mq-track" data-mq="HEIC JPG PNG WebP AVIF TIFF GIF BMP ICO ICNS PSD SVG RAW PDF DOCX RTF HTML EPUB ODT Markdown TXT"></div></div>
       <div class="mq-row mq-rev"><div class="mq-track" data-mq="CSV TSV JSON XLSX PLIST MOV MP4 M4V MP3 WAV AIFF M4A FLAC CAF ZIP RAR 7Z TAR GZ SRT VTT"></div></div>
     </div>
 
@@ -292,7 +308,7 @@
           </div>
           <div>
             <div class="row-label" data-i18n="lbl_in">Drop</div>
-            <div class="chips"><span class="chip">HEIC</span><span class="chip">JPG</span><span class="chip">PNG</span><span class="chip">AVIF</span><span class="chip">TIFF</span><span class="chip">GIF</span><span class="chip">BMP</span><span class="chip">ICO</span><span class="chip">ICNS</span><span class="chip">PSD</span><span class="chip">SVG</span><span class="chip">RAW</span></div>
+            <div class="chips"><span class="chip">HEIC</span><span class="chip">JPG</span><span class="chip">PNG</span><span class="chip">WebP</span><span class="chip">AVIF</span><span class="chip">TIFF</span><span class="chip">GIF</span><span class="chip">BMP</span><span class="chip">ICO</span><span class="chip">ICNS</span><span class="chip">PSD</span><span class="chip">SVG</span><span class="chip">RAW</span></div>
           </div>
           <div>
             <div class="row-label" data-i18n="lbl_out">Get</div>
@@ -301,7 +317,7 @@
           <div>
             <div class="row-label" data-i18n="lbl_tools">Tools</div>
             <div class="chips">
-              <span class="chip tool" data-i18n="t_compress">Compress</span><span class="chip tool" data-i18n="t_resize">Resize</span><span class="chip tool" data-i18n="t_crop">Crop</span><span class="chip tool" data-i18n="t_addbg">Add Background</span><span class="chip tool" data-i18n="t_rmbg">Remove Background</span><span class="chip tool" data-i18n="t_text">Get Text</span><span class="chip tool" data-i18n="t_meta">Strip Metadata</span><span class="chip tool" data-i18n="t_rotate">Rotate</span><span class="chip tool" data-i18n="t_flip">Flip</span><span class="chip tool" data-i18n="t_bw">B&amp;W</span>
+              <span class="chip tool" data-i18n="t_compress">Compress</span><span class="chip tool" data-i18n="t_fit">Fit Size</span><span class="chip tool" data-i18n="t_resize">Resize</span><span class="chip tool" data-i18n="t_crop">Crop</span><span class="chip tool" data-i18n="t_addbg">Add Background</span><span class="chip tool" data-i18n="t_rmbg">Remove Background</span><span class="chip tool" data-i18n="t_text">Get Text</span><span class="chip tool" data-i18n="t_meta">Strip Metadata</span><span class="chip tool" data-i18n="t_rotate">Rotate</span><span class="chip tool" data-i18n="t_flip">Flip</span><span class="chip tool" data-i18n="t_bw">B&amp;W</span>
             </div>
           </div>
           <p class="fmt-note" data-i18n="f_img_note">Several images become <strong>one PDF</strong>. <strong>Remove Background</strong> runs on-device AI and also clears plain backdrops behind signatures and logos. <strong>Add Background</strong> adds padding, rounded corners, a shadow and an aspect ratio. <strong>Get Text</strong> copies what it reads to the clipboard, and <strong>Strip Metadata</strong> removes location and camera details.</p>
@@ -324,7 +340,7 @@
           <div>
             <div class="row-label" data-i18n="lbl_tools">Tools</div>
             <div class="chips">
-              <span class="chip tool" data-i18n="t_compress">Compress</span><span class="chip tool" data-i18n="t_merge">Merge</span><span class="chip tool" data-i18n="t_split">Split</span><span class="chip tool" data-i18n="t_rotate">Rotate</span><span class="chip tool" data-i18n="t_protect">Protect with Password</span><span class="chip tool">OCR</span>
+              <span class="chip tool" data-i18n="t_compress">Compress</span><span class="chip tool" data-i18n="t_merge">Merge</span><span class="chip tool" data-i18n="t_split">Split</span><span class="chip tool" data-i18n="t_pages">Pick Pages</span><span class="chip tool" data-i18n="t_mark">Watermark</span><span class="chip tool" data-i18n="t_number">Number Pages</span><span class="chip tool" data-i18n="t_rotate">Rotate</span><span class="chip tool" data-i18n="t_protect">Protect with Password</span><span class="chip tool" data-i18n="t_unlock">Unlock</span><span class="chip tool">OCR</span>
             </div>
           </div>
           <p class="fmt-note" data-i18n="f_pdf_note">Export every page as its own image, or the whole document as <strong>one long image</strong>. OCR makes scanned PDFs searchable and copyable.</p>
@@ -433,10 +449,11 @@
         <div>
           <span class="eyebrow" data-i18n="eng_eyebrow">Optional engines</span>
           <h3 data-i18n="eng_title">Got FFmpeg, LibreOffice or Ghostscript?</h3>
-          <p data-i18n="eng_text">Kumquat doesn't need them. But if one is already installed (through Homebrew, winget or LibreOffice's own installer), it finds it and adds more formats to the ring.</p>
+          <p data-i18n="eng_text">Kumquat works without them. If one is already installed (through Homebrew, winget or LibreOffice's own installer), it finds it and adds more formats to the ring. On Windows, video and audio need FFmpeg.</p>
         </div>
         <div class="engine-list">
-          <div class="engine"><b>FFmpeg</b><span>WebM, MKV, AVI, MP3, OGG, OPUS, WebP</span></div>
+          <div class="engine"><b>FFmpeg</b><span>WebM, MKV, AVI, MP3, OGG, OPUS</span></div>
+          <div class="engine"><b>webp, jpeg-xl</b><span data-i18n="eng_webp">WebP and JPEG XL on the Mac</span></div>
           <div class="engine"><b>LibreOffice</b><span data-i18n="eng_lo">Excel, PowerPoint, and Word with its full layout</span></div>
           <div class="engine"><b>Ghostscript</b><span data-i18n="eng_gs">Stronger PDF compression</span></div>
         </div>
@@ -534,7 +551,7 @@
           </li>
           <li>
             <div class="opt-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18"/></svg></div>
-            <div><b data-i18n="o7_t">Your language</b><span data-i18n="o7_d">English, Español, Português, Français, Deutsch, Italiano, 日本語, 한국어 and 简体中文. More translations are welcome on GitHub.</span></div>
+            <div><b data-i18n="o7_t">Your language</b><span data-i18n="o7_d">17 languages: English, Español, Português, Français, Deutsch, Italiano, 日本語, 한국어, 简体中文 and more. Other translations are welcome on GitHub.</span></div>
           </li>
         </ul>
         <figure class="settings-fig reveal">
@@ -675,6 +692,7 @@
   </div>
 </footer>
 
-<script src="site/kumquat.js"></script>
+<script src="site/convert.js?v=3"></script>
+<script src="site/kumquat.js?v=3"></script>
 </body>
 </html>
