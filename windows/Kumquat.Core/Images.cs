@@ -206,8 +206,8 @@ public static class Images
     {
         if (!image.HasAlpha) return;
         image.BackgroundColor = MagickColors.White;
-        image.Alpha(AlphaOption.Remove);
-        image.Alpha(AlphaOption.Off);
+        image.Alpha(AlphaAction.Remove);
+        image.Alpha(AlphaAction.Off);
     }
 
     static void Fit(MagickImage image, uint maxSide)
@@ -318,7 +318,7 @@ public static class BackgroundRenderer
             canvas.Composite(shadow, CompositeOperator.Over);
         }
         using var rounded = new MagickImage(image);
-        rounded.Alpha(AlphaOption.Set);
+        rounded.Alpha(AlphaAction.Set);
         rounded.Composite(mask, CompositeOperator.DstIn);
         canvas.Composite(rounded, x, y, CompositeOperator.Over);
         return canvas;
