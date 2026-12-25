@@ -14,7 +14,9 @@ sealed class App : Application
 {
     // One Kumquat per person signed in.
     static readonly string Name = "Kumquat-" + Environment.UserName + "-" + System.Diagnostics.Process.GetCurrentProcess().SessionId;
-    public static BitmapFrame Icon { get; } = BitmapFrame.Create(new Uri("pack://application:,,,/KumquatApp;component/kumquat.ico"));
+    // Loaded on first use: pack:// addresses only work once the Application exists.
+    static BitmapFrame? icon;
+    public static BitmapFrame Icon => icon ??= BitmapFrame.Create(new Uri("pack://application:,,,/KumquatApp;component/kumquat.ico"));
     public static Tray? Tray { get; private set; }
     public static DragMonitor? Monitor { get; private set; }
     static readonly List<FolderWatcher> watchers = [];
@@ -36,7 +38,12 @@ sealed class App : Application
 
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown, ThemeMode = ThemeMode.System };
         Loc.Use(Settings.Current.Language);
-        if (args is ["--screenshots", var folder, ..]) { Screenshots.Save(folder); return 0; }
+        if (args is ["--screenshots", var folder, ..])
+        {
+            Directory.CreateDirectory(folder);
+            try { Screenshots.Save(folder); return 0; }
+            catch (Exception e) { File.WriteAllText(Path.Combine(folder, "error.txt"), e.ToString()); return 1; }
+        }
         // A bug in one window shouldn't take the ring away; say what happened instead.
         app.DispatcherUnhandledException += (_, e) => { e.Handled = true; Toast.Info(L("Couldn't finish"), e.Exception.Message, failed: true); };
         app.Startup += (_, _) =>

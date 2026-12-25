@@ -54,7 +54,9 @@ jobs:
         run: |
           $env:KUMQUAT_HOME = "$env:RUNNER_TEMP\home"
           $p = Start-Process windows\out\app\KumquatApp.exe "--screenshots", "windows\out\shots" -PassThru
-          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "It took too long" }
+          $done = $p.WaitForExit(60000)
+          if (Test-Path windows\out\shots\error.txt) { Get-Content windows\out\shots\error.txt; throw "The app failed" }
+          if (-not $done) { $p.Kill(); throw "It took too long" }
           if ((Get-ChildItem windows\out\shots).Count -lt 15) { throw "Pictures are missing (exit code $($p.ExitCode))" }
       - name: Try the command line
         shell: pwsh
