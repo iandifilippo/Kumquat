@@ -198,11 +198,11 @@ sealed class RingView : FrameworkElement
         Draw(dc, text[(space + 1)..], Face, size, brush, at + new Vector(0, size * 0.95), room, true);
     }
 
-    /// <summary>Centered on a point, shrunk down to 60% when the text is too wide.</summary>
+    /// <summary>Centered on a point, shrunk down to half when the text is too wide.</summary>
     void Draw(DrawingContext dc, string text, FontFamily font, double size, Brush brush, Point at, double maxWidth, bool bold)
     {
         var t = Format(text, font, size, brush, bold);
-        if (t.Width > maxWidth) t.SetFontSize(size * Math.Max(0.6, 0.97 * maxWidth / t.Width));
+        if (t.Width > maxWidth) t.SetFontSize(size * Math.Max(0.5, 0.97 * maxWidth / t.Width));
         if (t.Width > maxWidth) { t.MaxTextWidth = Math.Max(1, maxWidth); t.MaxLineCount = 1; t.Trimming = TextTrimming.CharacterEllipsis; }
         dc.DrawText(t, new(at.X - Math.Min(t.Width, maxWidth) / 2, at.Y - t.Height / 2));
     }
