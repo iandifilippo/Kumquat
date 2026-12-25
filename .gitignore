@@ -4,3 +4,8 @@ dist/
 *.xcodeproj/xcuserdata/
 .swiftpm/
 .DS_Store
+
+windows/out/
+bin/
+obj/
+turbo/target/

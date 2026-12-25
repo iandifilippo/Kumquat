@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Kumquat.Core/Kumquat.Core.csproj" />
+  <Project Path="Kumquat.App/Kumquat.App.csproj" />
+  <Project Path="Kumquat.Cli/Kumquat.Cli.csproj" />
+  <Project Path="Kumquat.Tests/Kumquat.Tests.csproj" />
+</Solution>

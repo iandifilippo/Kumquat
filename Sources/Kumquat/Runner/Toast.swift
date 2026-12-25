@@ -20,6 +20,8 @@ final class ToastModel: ObservableObject, @unchecked Sendable {
     /// An optional button on info toasts, e.g. "Update Now".
     @Published var actionTitle: String?
     var action: (() -> Void)?
+    /// Stops the running action; shown as a Cancel button while working.
+    @Published var cancel: (() -> Void)?
 
     func progress(done: Int, total: Int) {
         self.done = done
@@ -38,8 +40,9 @@ final class ToastCenter {
     var hovering = false { didSet { if !hovering { scheduleDismiss() } } }
 
     @discardableResult
-    func showProgress(title: String, total: Int) -> ToastModel {
+    func showProgress(title: String, total: Int, cancel: (() -> Void)? = nil) -> ToastModel {
         dismissWork?.cancel()
+        model.cancel = cancel
         model.kind = .working
         model.title = title
         model.detail = nil
@@ -186,6 +189,13 @@ struct ToastView: View {
                     Text(L("%d of %d saved", model.done, model.total))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                     ProgressBar(value: Double(model.done) / Double(max(model.total, 1)), theme: theme)
+                    if let cancel = model.cancel {
+                        pill(L("Cancel"), theme) {
+                            model.cancel = nil
+                            cancel()
+                        }
+                        .padding(.top, 2)
+                    }
                 default:
                     if let detail = model.detail {
                         Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)

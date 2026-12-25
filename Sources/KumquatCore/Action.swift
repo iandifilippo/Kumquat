@@ -3,18 +3,18 @@ import Foundation
 /// Tools live on the second page of the ring (tap the trigger key again to switch).
 public enum ToolID: String, CaseIterable, Sendable, Codable, Hashable {
     // Images
-    case compress, resize, crop, addBackground, removeBackground, rotate, flip, grayscale, stripMetadata, extractText
+    case compress, resize, crop, addBackground, removeBackground, rotate, flip, grayscale, stripMetadata, extractText, fitSize
     // PDFs
-    case merge, split, rotatePDF, protect, compressPDF, extractPDFText, longImage
+    case merge, split, rotatePDF, protect, compressPDF, extractPDFText, longImage, unlock, pages, watermark, numberPages
     // Video
-    case compressVideo, mute, frames
+    case compressVideo, mute, frames, fitVideo
     // Any file
     case zip, extract
 
     /// Tools that need a small window to collect settings first.
     public var needsEditor: Bool {
         switch self {
-        case .crop, .addBackground, .resize, .protect: return true
+        case .crop, .addBackground, .resize, .protect, .unlock, .pages, .watermark: return true
         default: return false
         }
     }
@@ -35,6 +35,11 @@ public enum ToolID: String, CaseIterable, Sendable, Codable, Hashable {
         case .merge: return "doc.on.doc"
         case .split: return "scissors"
         case .protect: return "lock.doc"
+        case .unlock: return "lock.open"
+        case .pages: return "doc.badge.gearshape"
+        case .watermark: return "signature"
+        case .numberPages: return "number"
+        case .fitSize, .fitVideo: return "gauge.with.dots.needle.33percent"
         case .mute: return "speaker.slash"
         case .longImage: return "rectangle.portrait.on.rectangle.portrait"
         case .frames: return "film.stack"
@@ -64,12 +69,12 @@ public enum KQAction: Hashable, Sendable, Codable {
             switch f {
             case .pdf: return "doc.richtext"
             case .docx, .rtf, .odt: return "doc.text"
-            case .txt: return "text.alignleft"
+            case .txt, .md: return "text.alignleft"
             case .html: return "chevron.left.forwardslash.chevron.right"
             case .epub: return "book"
             case .pptx: return "rectangle.on.rectangle"
             case .csv, .tsv, .xlsx: return "tablecells"
-            case .json, .plist: return "curlybraces"
+            case .json, .jsonl, .yaml, .plist: return "curlybraces"
             case .srt, .vtt: return "captions.bubble"
             case .mp4, .mov, .m4v, .webm, .mkv, .avi: return "film"
             case .gif: return "sparkles.rectangle.stack"
@@ -96,19 +101,19 @@ public enum ActionCatalog {
         var formats: [OutputFormat]
         switch kind {
         case .image:
-            let preferred: [OutputFormat] = [.jpg, .png, .heic, .pdf, .webp, .avif, .tiff, .gif, .bmp, .ico, .icns, .psd]
-            formats = preferred.filter { $0 == .pdf || ($0 == .webp && engines.canWriteWebP) || OutputFormat.writableImageFormats.contains($0) }
+            let preferred: [OutputFormat] = [.jpg, .png, .heic, .pdf, .webp, .avif, .jxl, .tiff, .gif, .bmp, .ico, .icns, .psd]
+            formats = preferred.filter { $0 == .pdf || ($0 == .webp && engines.canWriteWebP) || ($0 == .jxl && engines.cjxl != nil) || OutputFormat.writableImageFormats.contains($0) }
         case .pdf:
-            formats = [.jpg, .png, .docx, .txt, .epub, .rtf, .tiff, .html]
+            formats = [.jpg, .png, .docx, .txt, .md, .epub, .rtf, .tiff, .html]
         case .document:
-            formats = [.pdf, .docx, .epub, .txt, .rtf, .html, .odt]
+            formats = [.pdf, .docx, .epub, .txt, .md, .rtf, .html, .odt]
         case .ebook:
-            formats = [.pdf, .docx, .txt, .html, .rtf]
+            formats = [.pdf, .docx, .txt, .md, .html, .rtf]
         case .data:
             switch ext {
-            case "json": formats = [.csv, .xlsx, .tsv, .plist, .html, .pdf]
-            case "plist": formats = [.json, .csv, .xlsx]
-            default: formats = [.xlsx, .csv, .json, .tsv, .html, .pdf]
+            case "json": formats = [.csv, .xlsx, .yaml, .tsv, .jsonl, .plist, .md, .html, .pdf]
+            case "plist": formats = [.json, .yaml, .csv, .xlsx]
+            default: formats = [.xlsx, .csv, .json, .md, .tsv, .yaml, .jsonl, .html, .pdf]
             }
         case .office:
             guard office else { return [] }
@@ -149,13 +154,14 @@ public enum ActionCatalog {
         var tools: [ToolID]
         switch kinds.first {
         case .image:
-            tools = [.compress, .resize, .crop, .addBackground, .removeBackground, .stripMetadata, .extractText, .rotate, .flip, .grayscale, .zip]
+            tools = [.compress, .fitSize, .resize, .crop, .addBackground, .removeBackground, .stripMetadata, .extractText, .rotate, .flip, .grayscale, .zip]
         case .pdf:
-            tools = [.compressPDF, .split, .rotatePDF, .protect, .extractPDFText, .longImage, .zip]
+            tools = [.compressPDF, .split, .pages, .watermark, .numberPages, .rotatePDF, .protect, .unlock, .extractPDFText, .longImage, .zip]
             if urls.count > 1 { tools.insert(.merge, at: 0) }
         case .video:
             let usable = urls.allSatisfy(FileKind.isNativeMedia) || engines.ffmpeg != nil
             tools = usable ? [.compressVideo, .mute, .frames, .zip] : [.zip]
+            if engines.ffmpeg != nil { tools.insert(.fitVideo, at: 1) }
         case .archive:
             tools = [.extract]
         default:
@@ -166,7 +172,7 @@ public enum ActionCatalog {
 
     /// Every action that can ever appear for a kind (for Settings and watch folders).
     public static func allActions(for kind: FileKind) -> (convert: [KQAction], tools: [KQAction]) {
-        let everything = Engines(ffmpeg: URL(fileURLWithPath: "/ffmpeg"), soffice: URL(fileURLWithPath: "/soffice"), cwebp: URL(fileURLWithPath: "/cwebp"))
+        let everything = Engines(ffmpeg: URL(fileURLWithPath: "/ffmpeg"), soffice: URL(fileURLWithPath: "/soffice"), cwebp: URL(fileURLWithPath: "/cwebp"), cjxl: URL(fileURLWithPath: "/cjxl"))
         let samples: [URL]
         switch kind {
         case .image: samples = [URL(fileURLWithPath: "/tmp/a.webp")]

@@ -80,6 +80,30 @@ public enum Images {
         guard CGImageDestinationFinalize(dest) else { throw KumquatError.writeFailed(url) }
     }
 
+    /// Finds the best quality that fits in `maxBytes`, shrinking the picture only when quality alone isn't enough.
+    /// Returns the image actually written.
+    static func writeFitting(_ image: CGImage, to url: URL, format: OutputFormat, maxBytes: Int64, properties: [CFString: Any]?) throws -> CGImage {
+        func size(_ img: CGImage, _ quality: Double) throws -> Int64 {
+            try write(img, to: url, format: format, quality: quality, properties: properties)
+            // Fresh URL: resource values are cached on the original one.
+            return URL(fileURLWithPath: url.path).fileSize
+        }
+        var current = image
+        while max(current.width, current.height) >= 64 {
+            if try size(current, 0.4) <= maxBytes {
+                var low = 0.4, high = 0.95
+                for _ in 0..<5 {
+                    let mid = (low + high) / 2
+                    if try size(current, mid) <= maxBytes { low = mid } else { high = mid }
+                }
+                _ = try size(current, low)
+                return current
+            }
+            current = resized(current, width: max(1, current.width * 4 / 5), height: max(1, current.height * 4 / 5))
+        }
+        throw KumquatError.cannotFit
+    }
+
     /// A full macOS icon: every size from 16 to 1024 pixels in one file.
     static func writeICNS(_ image: CGImage, to url: URL) throws {
         let master = squareCanvas(fit(image, maxSide: 1024), side: 1024)

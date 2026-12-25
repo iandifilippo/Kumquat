@@ -24,6 +24,21 @@
 	<array>
 		<string>en</string>
 		<string>es</string>
+		<string>pt-BR</string>
+		<string>fr</string>
+		<string>de</string>
+		<string>it</string>
+		<string>nl</string>
+		<string>pl</string>
+		<string>tr</string>
+		<string>uk</string>
+		<string>ru</string>
+		<string>id</string>
+		<string>vi</string>
+		<string>ja</string>
+		<string>ko</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
 	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>

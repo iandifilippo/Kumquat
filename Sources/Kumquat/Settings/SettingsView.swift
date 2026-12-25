@@ -527,6 +527,13 @@ private struct QualityPane: View {
                     ForEach([3840, 2560, 1920, 1280, 1024], id: \.self) { Text("\($0) px").tag($0) }
                 }
             }
+            Section(L("Fit Size")) {
+                Picker(L("Largest file"), selection: $settings.targetMegabytes) {
+                    ForEach([1.0, 2, 5, 8, 10, 20, 25, 50, 100], id: \.self) { Text("\(Int($0)) MB").tag($0) }
+                }
+                Text(L("Fit Size lowers quality just enough to get under this. Handy for e-mail and chat limits."))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
             Section("PDF") {
                 Picker(L("Page images resolution"), selection: $settings.pdfDPI) {
                     ForEach([72.0, 150, 200, 300, 600], id: \.self) { Text("\(Int($0)) DPI").tag($0) }
@@ -771,6 +778,8 @@ private struct EnginesPane: View {
                     command: "brew install ghostscript", link: "https://ghostscript.com")
                 row("WebP", installed: engines.cwebp, adds: L("Save images as WebP"),
                     command: "brew install webp", link: "https://developers.google.com/speed/webp")
+                row("JPEG XL", installed: engines.cjxl, adds: L("Save images as JPEG XL"),
+                    command: "brew install jpeg-xl", link: "https://jpegxl.info")
             }
             Section {
                 HStack {

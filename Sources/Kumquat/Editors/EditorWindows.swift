@@ -2,7 +2,7 @@ import AppKit
 import KumquatCore
 import SwiftUI
 
-/// Opens the small window a tool needs before it can run (Crop, Add BG, Resize, Protect).
+/// Opens the small window a tool needs before it can run (Crop, Add BG, Resize, Protect, Unlock, Pick Pages).
 enum EditorWindows {
     private static var open: [NSWindow] = []
 
@@ -30,6 +30,15 @@ enum EditorWindows {
         case .protect:
             content = AnyView(PasswordEditor(url: first, onCancel: close, onApply: finish))
             size = NSSize(width: 380, height: 300)
+        case .unlock:
+            content = AnyView(UnlockEditor(url: first, onCancel: close, onApply: finish))
+            size = NSSize(width: 380, height: 270)
+        case .pages:
+            content = AnyView(PagesEditor(url: first, onCancel: close, onApply: finish))
+            size = NSSize(width: 400, height: 290)
+        case .watermark:
+            content = AnyView(WatermarkEditor(url: first, onCancel: close, onApply: finish))
+            size = NSSize(width: 400, height: 270)
         default:
             completion(.none)
             return
@@ -449,6 +458,87 @@ struct PasswordEditor: View {
                 SecureField(L("Confirm password"), text: $confirm).textFieldStyle(.roundedBorder)
                 Text(L("A protected copy is saved. The original stays as it is."))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - Unlock PDF
+
+struct UnlockEditor: View {
+    let url: URL
+    let onCancel: () -> Void
+    let onApply: (ToolParameters) -> Void
+
+    @State private var password = ""
+
+    var body: some View {
+        EditorChrome(title: L("Unlock PDF"), subtitle: url.lastPathComponent, applyTitle: L("Unlock"),
+                     canApply: !password.isEmpty,
+                     onReset: nil, onCancel: onCancel, onApply: { onApply(.password(password)) }) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: "lock.open.fill").font(.system(size: 34)).foregroundStyle(SettingsStore.shared.theme.gradient)
+                    .frame(maxWidth: .infinity)
+                SecureField(L("Password"), text: $password).textFieldStyle(.roundedBorder)
+                Text(L("Type the PDF's password. A copy without it is saved."))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - Pick pages
+
+struct PagesEditor: View {
+    let url: URL
+    let onCancel: () -> Void
+    let onApply: (ToolParameters) -> Void
+
+    @State private var spec = ""
+    @State private var count = 0
+
+    private var picked: [Int]? { PageRange.parse(spec, count: count) }
+
+    var body: some View {
+        EditorChrome(title: L("Pick Pages"), subtitle: url.lastPathComponent, applyTitle: L("Save"),
+                     canApply: picked != nil,
+                     onReset: nil, onCancel: onCancel, onApply: { onApply(.pages(spec)) }) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: "doc.on.doc.fill").font(.system(size: 34)).foregroundStyle(SettingsStore.shared.theme.gradient)
+                    .frame(maxWidth: .infinity)
+                TextField("1-3, 5, 8-", text: $spec).textFieldStyle(.roundedBorder)
+                Text(L("Pages to keep, in the order you want them. This PDF has %d.", count))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .onAppear { count = (try? PDFs.open(url))?.pageCount ?? 0 }
+    }
+}
+
+// MARK: - Watermark
+
+struct WatermarkEditor: View {
+    let url: URL
+    let onCancel: () -> Void
+    let onApply: (ToolParameters) -> Void
+
+    /// The last text used is offered again.
+    @AppStorage("watermarkText") private var text = ""
+
+    private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        EditorChrome(title: L("Watermark"), subtitle: url.lastPathComponent, applyTitle: L("Apply"),
+                     canApply: !words.isEmpty,
+                     onReset: nil, onCancel: onCancel, onApply: { onApply(.watermark(words)) }) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: "signature").font(.system(size: 34)).foregroundStyle(SettingsStore.shared.theme.gradient)
+                    .frame(maxWidth: .infinity)
+                TextField("", text: $text).textFieldStyle(.roundedBorder)
+                Text(L("Your text across every page")).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }

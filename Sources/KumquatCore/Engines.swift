@@ -8,14 +8,17 @@ public struct Engines: Sendable, Equatable {
     public var ghostscript: URL?
     /// Google's WebP encoder (`brew install webp`).
     public var cwebp: URL?
+    /// The JPEG XL encoder (`brew install jpeg-xl`).
+    public var cjxl: URL?
     /// Encoders this FFmpeg build has (builds differ: Homebrew's has no Vorbis or WebP).
     public var ffmpegEncoders: Set<String>
 
-    public init(ffmpeg: URL? = nil, soffice: URL? = nil, ghostscript: URL? = nil, cwebp: URL? = nil, ffmpegEncoders: Set<String>? = nil) {
+    public init(ffmpeg: URL? = nil, soffice: URL? = nil, ghostscript: URL? = nil, cwebp: URL? = nil, cjxl: URL? = nil, ffmpegEncoders: Set<String>? = nil) {
         self.ffmpeg = ffmpeg
         self.soffice = soffice
         self.ghostscript = ghostscript
         self.cwebp = cwebp
+        self.cjxl = cjxl
         self.ffmpegEncoders = ffmpegEncoders ?? (ffmpeg == nil ? [] : ["libx264", "libx265", "libvpx-vp9", "libmp3lame", "libopus", "libvorbis", "libwebp", "aac", "flac", "mpeg4"])
     }
 
@@ -59,7 +62,7 @@ public struct Engines: Sendable, Equatable {
         let soffice = officeApps.map { $0 + "/Contents/MacOS/soffice" }.first { FileManager.default.isExecutableFile(atPath: $0) }
         let ffmpeg = find("ffmpeg")
         return Engines(ffmpeg: ffmpeg, soffice: soffice.map { URL(fileURLWithPath: $0) }, ghostscript: find("gs"),
-                       cwebp: find("cwebp"), ffmpegEncoders: ffmpeg.map(encoders) ?? [])
+                       cwebp: find("cwebp"), cjxl: find("cjxl"), ffmpegEncoders: ffmpeg.map(encoders) ?? [])
     }
 
     /// Asks FFmpeg which encoders it was built with.
@@ -88,28 +91,44 @@ public struct Engines: Sendable, Equatable {
     // MARK: Running tools
 
     /// Runs a command and throws with its last error lines if it fails.
+    /// Cancelling the task stops the command. There is no time limit unless one is given:
+    /// a long video can honestly take an hour.
     @discardableResult
-    public static func run(_ tool: URL, _ arguments: [String], currentDirectory: URL? = nil, timeout: TimeInterval = 600) async throws -> String {
+    public static func run(_ tool: URL, _ arguments: [String], currentDirectory: URL? = nil, timeout: TimeInterval? = nil) async throws -> String {
+        let process = Process()
+        let cancelled = LockedFlag()
+        return try await withTaskCancellationHandler {
+            try await launch(process, tool, arguments, currentDirectory: currentDirectory, timeout: timeout, cancelled: cancelled)
+        } onCancel: {
+            cancelled.set()
+            if process.isRunning { process.terminate() }
+        }
+    }
+
+    private static func launch(_ process: Process, _ tool: URL, _ arguments: [String], currentDirectory: URL?,
+                               timeout: TimeInterval?, cancelled: LockedFlag) async throws -> String {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<String, Error>) in
-            let process = Process()
             process.executableURL = tool
             process.arguments = arguments
             if let currentDirectory { process.currentDirectoryURL = currentDirectory }
             let out = Pipe(), err = Pipe()
+            process.standardInput = FileHandle.nullDevice
             process.standardOutput = out
             process.standardError = err
             let output = LockedData(), errors = LockedData()
             out.fileHandleForReading.readabilityHandler = { output.append($0.availableData) }
             err.fileHandleForReading.readabilityHandler = { errors.append($0.availableData) }
             let timer = DispatchWorkItem { if process.isRunning { process.terminate() } }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
+            if let timeout { DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer) }
             process.terminationHandler = { p in
                 timer.cancel()
                 out.fileHandleForReading.readabilityHandler = nil
                 err.fileHandleForReading.readabilityHandler = nil
                 output.append(out.fileHandleForReading.readDataToEndOfFile())
                 errors.append(err.fileHandleForReading.readDataToEndOfFile())
-                if p.terminationStatus == 0 {
+                if cancelled.isSet {
+                    cont.resume(throwing: KumquatError.cancelled)
+                } else if p.terminationStatus == 0 {
                     cont.resume(returning: String(decoding: output.data, as: UTF8.self))
                 } else {
                     let message = String(decoding: errors.data, as: UTF8.self)
@@ -117,9 +136,20 @@ public struct Engines: Sendable, Equatable {
                     cont.resume(throwing: KumquatError.toolFailed(tool.lastPathComponent, message))
                 }
             }
-            do { try process.run() } catch { cont.resume(throwing: error) }
+            do {
+                try process.run()
+                // Cancelled between the check and the launch.
+                if cancelled.isSet { process.terminate() }
+            } catch { cont.resume(throwing: error) }
         }
     }
+}
+
+final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.lock(); value = true; lock.unlock() }
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
 }
 
 /// Collects pipe output from background threads.
@@ -138,6 +168,9 @@ public enum FFmpeg {
         return url
     }
 
+    /// H.264 can't store odd widths or heights, which screen recordings often have.
+    static let evenSize = ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]
+
     /// Codec settings for each output, using what this FFmpeg build has.
     static func arguments(for format: OutputFormat) -> [String] {
         let has = Engines.current.ffmpegEncoders
@@ -145,10 +178,10 @@ public enum FFmpeg {
         case .ogg where !has.contains("libvorbis"):
             // Opus in an Ogg container plays everywhere Ogg Vorbis does.
             return ["-vn", "-c:a", "libopus", "-b:a", "160k"]
-        case .mp4, .m4v: return ["-c:v", "libx264", "-preset", "medium", "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
-        case .mov: return ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"]
+        case .mp4, .m4v: return evenSize + ["-c:v", "libx264", "-preset", "medium", "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+        case .mov: return evenSize + ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"]
         case .webm: return ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-row-mt", "1", "-c:a", "libopus", "-b:a", "128k"]
-        case .mkv: return ["-c:v", "libx264", "-crf", "20", "-c:a", "aac", "-b:a", "192k"]
+        case .mkv: return evenSize + ["-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"]
         case .avi: return ["-c:v", "mpeg4", "-q:v", "3", "-c:a", "libmp3lame", "-q:a", "3"]
         case .mp3: return ["-vn", "-c:a", "libmp3lame", "-q:a", "2"]
         case .m4a: return ["-vn", "-c:a", "aac", "-b:a", "256k"]
@@ -158,17 +191,57 @@ public enum FFmpeg {
         case .aiff: return ["-vn", "-c:a", "pcm_s16be"]
         case .flac: return ["-vn", "-c:a", "flac"]
         case .caf: return ["-vn", "-c:a", "pcm_s16le"]
-        case .webp: return ["-c:v", "libwebp", "-quality", "90", "-lossless", "0"]
         default: return []
         }
     }
 
     public static func convert(_ input: URL, to output: URL, format: OutputFormat) async throws {
-        if format == .webp, let cwebp = Engines.current.cwebp {
-            try await Engines.run(cwebp, ["-quiet", "-q", "90", "-metadata", "icc", input.path, "-o", output.path])
-            return
-        }
         try await Engines.run(try require(), ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path] + arguments(for: format) + [output.path])
+    }
+
+    /// Saves a picture as WebP with cwebp, or with FFmpeg when it was built with libwebp.
+    public static func webp(_ input: URL, to output: URL, quality: Double) async throws {
+        let q = "\(Int((quality * 100).rounded()))"
+        if let cwebp = Engines.current.cwebp {
+            try await Engines.run(cwebp, ["-quiet", "-q", q, "-metadata", "icc", input.path, "-o", output.path])
+        } else {
+            try await Engines.run(try require(), ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path,
+                                                  "-c:v", "libwebp", "-quality", q, "-lossless", "0", output.path])
+        }
+    }
+
+    /// Re-encodes a video in two passes so it ends up just under `maxBytes` (chat and e-mail limits).
+    public static func fit(_ input: URL, to output: URL, maxBytes: Int64) async throws {
+        let ffmpeg = try require()
+        let probe = ffmpeg.deletingLastPathComponent().appendingPathComponent("ffprobe")
+        let answer = try await Engines.run(probe, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", input.path])
+        guard let seconds = Double(answer.trimmingCharacters(in: .whitespacesAndNewlines)), seconds > 0 else { throw KumquatError.unreadable(input) }
+        guard let plan = FitPlan(seconds: seconds, maxBytes: maxBytes) else { throw KumquatError.cannotFit }
+        let work = try Archives.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: work) }
+        let common = ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path,
+                      "-vf", "scale='trunc(min(\(plan.maxWidth),iw)/2)*2':-2", "-c:v", "libx264", "-preset", "medium",
+                      "-pix_fmt", "yuv420p", "-b:v", "\(plan.videoBitrate)", "-passlogfile", work.appendingPathComponent("pass").path]
+        try await Engines.run(ffmpeg, common + ["-pass", "1", "-an", "-f", "null", "/dev/null"])
+        try await Engines.run(ffmpeg, common + ["-pass", "2", "-c:a", "aac", "-b:a", "\(plan.audioBitrate)", "-movflags", "+faststart", output.path])
+        if output.fileSize > maxBytes { throw KumquatError.cannotFit }
+    }
+
+    /// How to spend a size budget on a clip of a given length.
+    struct FitPlan: Equatable {
+        var videoBitrate: Int
+        var audioBitrate: Int
+        var maxWidth: Int
+
+        /// Nil when the clip is so long that the picture would fall apart.
+        init?(seconds: Double, maxBytes: Int64) {
+            // 6% is left for the container and for bitrate overshoot.
+            let total = Double(maxBytes) * 8 * 0.94 / seconds
+            audioBitrate = total > 800_000 ? 128_000 : total > 300_000 ? 96_000 : 48_000
+            videoBitrate = Int(total) - audioBitrate
+            guard videoBitrate >= 60_000 else { return nil }
+            maxWidth = videoBitrate > 2_500_000 ? 1920 : videoBitrate > 900_000 ? 1280 : videoBitrate > 350_000 ? 854 : 480
+        }
     }
 
     public static func gif(_ input: URL, to output: URL, fps: Int, maxWidth: Int, maxSeconds: Double) async throws {
@@ -185,12 +258,12 @@ public enum FFmpeg {
 
     public static func compress(_ input: URL, to output: URL) async throws {
         try await Engines.run(try require(), ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path,
-                                              "-vf", "scale='min(1920,iw)':-2", "-c:v", "libx265", "-crf", "28", "-tag:v", "hvc1",
+                                              "-vf", "scale='trunc(min(1920,iw)/2)*2':-2", "-c:v", "libx265", "-crf", "28", "-tag:v", "hvc1",
                                               "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", output.path])
     }
 
     public static func mute(_ input: URL, to output: URL) async throws {
-        try await Engines.run(try require(), ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path, "-c", "copy", "-an", output.path])
+        try await Engines.run(try require(), ["-hide_banner", "-loglevel", "error", "-y", "-i", input.path, "-map", "0:v", "-c", "copy", "-an", output.path])
     }
 }
 

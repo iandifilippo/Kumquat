@@ -22,9 +22,11 @@ final class ActionRunner {
         let suffixes = Dictionary(uniqueKeysWithValues: ToolID.allCases.map { ($0, $0.fileSuffix) })
         let planner = OutputPlanner(location: settings.outputLocation) { suffixes[$0] ?? OutputPlanner.englishSuffix($0) }
         let engine = Engine(options: settings.conversionOptions, planner: planner)
-        let toast = ToastCenter.shared.showProgress(title: action.progressTitle, total: files.count)
+        // The task is created before the toast shows, but its closure needs a way back to it.
+        let running = RunningTask()
+        let toast = ToastCenter.shared.showProgress(title: action.progressTitle, total: files.count) { running.task?.cancel() }
 
-        Task {
+        running.task = Task {
             do {
                 let outcome = try await engine.run(action, on: files, parameters: parameters) { done, total in
                     DispatchQueue.main.async {
@@ -35,6 +37,16 @@ final class ActionRunner {
                 await MainActor.run {
                     completion?(true)
                     self.finish(outcome, action: action, files: files)
+                }
+            } catch KumquatError.cancelled {
+                await MainActor.run {
+                    completion?(false)
+                    ToastCenter.shared.showInfo(L("Cancelled"), detail: nil)
+                }
+            } catch KumquatError.alreadyFits {
+                await MainActor.run {
+                    completion?(false)
+                    ToastCenter.shared.showInfo(L("Already small enough"), detail: L("It's already under the size you chose."))
                 }
             } catch KumquatError.notSmaller {
                 await MainActor.run {
@@ -56,18 +68,24 @@ final class ActionRunner {
         let settings = SettingsStore.shared
         if settings.playSound { NSSound(named: "Pop")?.play() }
         if settings.revealInFinder { NSWorkspace.shared.activateFileViewerSelecting(outcome.outputs) }
-        var trashed: [URL] = []
+        var trashed: [URL] = [], trashedFrom: [URL] = []
         if settings.trashOriginal, case .convert = action {
-            for url in files {
+            // Never trash the original of a file that couldn't be converted.
+            let failed = Set(outcome.failures.map(\.file))
+            for url in files where !failed.contains(url) {
                 var result: NSURL?
                 if (try? FileManager.default.trashItem(at: url, resultingItemURL: &result)) != nil, let r = result as URL? {
                     trashed.append(r)
+                    trashedFrom.append(url)
                 }
             }
         }
         settings.addRecents(outcome.outputs)
-        ToastCenter.shared.showSuccess(outcome, detail: summary(outcome, action: action, files: files),
-                                       originals: files, trashedOriginals: trashed)
+        var detail = summary(outcome, action: action, files: files)
+        if let first = outcome.failures.first {
+            detail = L("%d couldn't be converted", outcome.failures.count) + " · " + Self.message(for: first.error)
+        }
+        ToastCenter.shared.showSuccess(outcome, detail: detail, originals: trashedFrom, trashedOriginals: trashed)
     }
 
     /// The second line of the notification, tailored to what was done.
@@ -82,11 +100,14 @@ final class ActionRunner {
             NSPasteboard.general.setString(text, forType: .string)
             let words = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
             return L("%d words · copied to the clipboard", words)
-        case .tool(.compress), .tool(.compressPDF), .tool(.compressVideo):
+        case .tool(.compress), .tool(.compressPDF), .tool(.compressVideo), .tool(.fitSize), .tool(.fitVideo):
             if let d = outcome.detail { parts.append(d) }
             parts.append(ByteText.change(from: outcome.inputBytes, to: outcome.outputBytes))
         case .tool(.split):
             parts.append(L("%d pages", outcome.outputs.count))
+        case .tool(.pages):
+            parts.append(L("%d pages", Int(outcome.detail ?? "") ?? 0))
+            parts.append(ByteText.string(outcome.outputBytes))
         case .tool(.frames):
             parts.append(L("%@ frames", outcome.detail ?? "0"))
         case .tool(.zip):
@@ -125,6 +146,11 @@ final class ActionRunner {
         case KumquatError.needsEngine(let name): return L("This needs %@. Install it and try again (Settings → Engines).", name)
         case KumquatError.toolFailed(let tool, let message): return "\(tool): \(message)"
         case KumquatError.badData(let why): return why
+        case KumquatError.locked(let url): return L("%@ is locked. Use Unlock first.", url.lastPathComponent)
+        case KumquatError.wrongPassword: return L("That password doesn't open this PDF.")
+        case KumquatError.alreadyFits: return L("It's already under the size you chose.")
+        case KumquatError.cannotFit: return L("It can't get that small and still look good. Choose a bigger size.")
+        case KumquatError.cancelled: return L("Cancelled")
         default: return error.localizedDescription
         }
     }
@@ -136,6 +162,11 @@ final class ActionRunner {
             try? FileManager.default.moveItem(at: inTrash, to: original)
         }
     }
+}
+
+/// Lets the Cancel button reach a task that starts after the button is made.
+private final class RunningTask {
+    var task: Task<Void, Never>?
 }
 
 enum ByteText {

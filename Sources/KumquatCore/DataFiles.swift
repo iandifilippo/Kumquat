@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// Tables (CSV, TSV, XLSX) and structured data (JSON, PLIST), without Office.
+/// Tables (CSV, TSV, XLSX), structured data (JSON, JSON Lines, YAML, PLIST) and contacts (VCF), without Office.
 public enum DataFiles {
     /// A table is a list of rows; the first row is the header when there is one.
     public typealias Table = [[String]]
@@ -13,11 +13,24 @@ public enum DataFiles {
         case "csv": return parseDelimited(try text(url), separator: detectSeparator(try text(url)))
         case "tsv": return parseDelimited(try text(url), separator: "\t")
         case "xlsx": return try await readXLSX(url)
-        case "json": return try tableFromJSON(try JSONSerialization.jsonObject(with: Data(contentsOf: url), options: [.fragmentsAllowed]))
+        case "json", "jsonl", "ndjson": return try tableFromJSON(try object(url))
+        case "vcf": return try contacts(try text(url))
         case "plist":
             let object = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
             return try tableFromJSON(jsonSafe(object))
         default: throw KumquatError.unsupported(url.pathExtension.uppercased())
+        }
+    }
+
+    /// The parsed values of a JSON, JSON Lines or PLIST file.
+    static func object(_ url: URL) throws -> Any {
+        switch url.pathExtension.lowercased() {
+        case "plist": return jsonSafe(try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil))
+        case "jsonl", "ndjson":
+            return try text(url).split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }.map {
+                try JSONSerialization.jsonObject(with: Data($0.utf8), options: [.fragmentsAllowed])
+            }
+        default: return try JSONSerialization.jsonObject(with: Data(contentsOf: url), options: [.fragmentsAllowed])
         }
     }
 
@@ -117,6 +130,9 @@ public enum DataFiles {
         case .csv: try Data(delimited(table, separator: ",").utf8).write(to: url)
         case .tsv: try Data(delimited(table, separator: "\t").utf8).write(to: url)
         case .json: try jsonData(table).write(to: url)
+        case .jsonl: try jsonLines(objects(table)).write(to: url)
+        case .yaml: try Data(yaml(objects(table)).utf8).write(to: url)
+        case .md: try Data(markdown(table).utf8).write(to: url)
         case .xlsx: try await writeXLSX(table, to: url)
         case .html: try Data(html(table, title: title).utf8).write(to: url)
         case .pdf:
@@ -139,8 +155,27 @@ public enum DataFiles {
     }
 
     static func jsonData(_ table: Table) throws -> Data {
-        guard let header = table.first else { return Data("[]".utf8) }
-        let objects: [[String: Any]] = table.dropFirst().map { row in
+        try prettyJSON(objects(table))
+    }
+
+    static func prettyJSON(_ value: Any) throws -> Data {
+        try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
+    }
+
+    /// One compact JSON value per line; a list becomes one line per item.
+    static func jsonLines(_ value: Any) throws -> Data {
+        let items = value as? [Any] ?? [value]
+        var out = Data()
+        for item in items {
+            out += try JSONSerialization.data(withJSONObject: item, options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])
+            out.append(0x0A)
+        }
+        return out
+    }
+
+    static func objects(_ table: Table) -> [[String: Any]] {
+        guard let header = table.first else { return [] }
+        return table.dropFirst().map { row in
             var obj: [String: Any] = [:]
             for (i, key) in header.enumerated() {
                 let raw = i < row.count ? row[i] : ""
@@ -148,7 +183,95 @@ public enum DataFiles {
             }
             return obj
         }
-        return try JSONSerialization.data(withJSONObject: objects, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
+    static func markdown(_ table: Table) -> String {
+        guard let header = table.first else { return "" }
+        let width = table.map(\.count).max() ?? header.count
+        func line(_ row: [String]) -> String {
+            "| " + (0..<width).map { i in
+                (i < row.count ? row[i] : "").replacingOccurrences(of: "|", with: "\\|")
+                    .replacingOccurrences(of: "\r\n", with: "<br>").replacingOccurrences(of: "\n", with: "<br>")
+            }.joined(separator: " | ") + " |"
+        }
+        return ([line(header), "|" + String(repeating: " --- |", count: width)] + table.dropFirst().map(line)).joined(separator: "\n") + "\n"
+    }
+
+    // MARK: YAML
+
+    static func yaml(_ value: Any) -> String {
+        let body = yamlLines(value)
+        return body.joined(separator: "\n") + "\n"
+    }
+
+    private static func yamlLines(_ value: Any) -> [String] {
+        func nested(_ prefix: String, _ child: Any) -> [String] {
+            let isEmpty = (child as? [Any])?.isEmpty ?? (child as? [String: Any])?.isEmpty
+            guard isEmpty == false else { return [prefix + " " + yamlLines(child)[0]] }
+            return [prefix] + yamlLines(child).map { "  " + $0 }
+        }
+        switch value {
+        case let list as [Any]:
+            if list.isEmpty { return ["[]"] }
+            return list.flatMap { item -> [String] in
+                let lines = yamlLines(item)
+                return ["- " + lines[0]] + lines.dropFirst().map { "  " + $0 }
+            }
+        case let dict as [String: Any]:
+            if dict.isEmpty { return ["{}"] }
+            return dict.keys.sorted().flatMap { nested(yamlScalar($0) + ":", dict[$0] as Any) }
+        case let s as String: return [yamlScalar(s)]
+        case is NSNull: return ["null"]
+        default: return [cell(value)]
+        }
+    }
+
+    /// Plain when that is unambiguous, otherwise double-quoted (JSON strings are valid YAML).
+    static func yamlScalar(_ s: String) -> String {
+        let reserved: Set<String> = ["true", "false", "null", "yes", "no", "on", "off", "y", "n"]
+        if s.range(of: #"^[A-Za-z_][A-Za-z0-9_./ -]*$"#, options: .regularExpression) != nil,
+           !s.hasSuffix(" "), !reserved.contains(s.lowercased()) { return s }
+        let data = (try? JSONSerialization.data(withJSONObject: s, options: [.fragmentsAllowed, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // MARK: Contacts
+
+    /// vCards become one row per contact. Repeated fields (two phones) share a cell.
+    static func contacts(_ source: String) throws -> Table {
+        let columns: [(field: String, title: String)] = [
+            ("FN", "Name"), ("ORG", "Organization"), ("TITLE", "Title"), ("TEL", "Phone"), ("EMAIL", "Email"),
+            ("ADR", "Address"), ("BDAY", "Birthday"), ("URL", "Website"), ("NOTE", "Note"),
+        ]
+        // Long lines are folded: the next one starts with a space.
+        let text = source.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\n[ \t]", with: "", options: .regularExpression)
+        var rows: Table = [], card: [String: [String]] = [:]
+        var lines = text.components(separatedBy: "\n")[...]
+        while var line = lines.popFirst() {
+            let isQP = line.uppercased().contains("QUOTED-PRINTABLE")
+            // Quoted-printable values (old Android exports) continue after a trailing "=".
+            while isQP, line.hasSuffix("="), let more = lines.popFirst() { line = String(line.dropLast()) + more }
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = line[..<colon].split(separator: ";").first.map { $0.split(separator: ".").last.map(String.init) ?? "" }?.uppercased() ?? ""
+            var value = String(line[line.index(after: colon)...])
+            if isQP { value = value.replacingOccurrences(of: "=", with: "%").removingPercentEncoding ?? value }
+            if name == "BEGIN" { card = [:]; continue }
+            if name == "END" {
+                if card["FN"] == nil, let n = card["N"]?.first {
+                    card["FN"] = [n.components(separatedBy: " ").filter { !$0.isEmpty }.reversed().joined(separator: " ")]
+                }
+                if !card.isEmpty { rows.append(columns.map { card[$0.field]?.joined(separator: ", ") ?? "" }) }
+                continue
+            }
+            // ";" separates parts and "\\," "\\n" are escapes.
+            let clean = value.replacingOccurrences(of: "\\;", with: "\u{1}").components(separatedBy: ";").filter { !$0.isEmpty }.joined(separator: " ")
+                .replacingOccurrences(of: "\u{1}", with: ";").replacingOccurrences(of: "\\,", with: ",").replacingOccurrences(of: "\\n", with: "\n")
+                .replacingOccurrences(of: "\\N", with: "\n").trimmingCharacters(in: .whitespaces)
+            if !clean.isEmpty { card[name, default: []].append(clean) }
+        }
+        if rows.isEmpty { throw KumquatError.badData("No contacts were found.") }
+        return [columns.map(\.title)] + rows
     }
 
     /// Numbers and booleans become real JSON values.

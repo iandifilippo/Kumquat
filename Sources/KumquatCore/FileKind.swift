@@ -17,7 +17,7 @@ public enum FileKind: String, CaseIterable, Sendable, Codable {
         if dataExtensions.contains(ext) { return .data }
         if officeExtensions.contains(ext) { return .office }
         if ext == "epub" { return .ebook }
-        if ["srt", "vtt"].contains(ext) { return .subtitle }
+        if ["srt", "vtt", "ass", "ssa"].contains(ext) { return .subtitle }
         if documentExtensions.contains(ext) { return .document }
         if ffmpegVideoExtensions.contains(ext) { return .video }
         if ffmpegAudioExtensions.contains(ext) { return .audio }
@@ -37,7 +37,7 @@ public enum FileKind: String, CaseIterable, Sendable, Codable {
     ]
 
     /// Tables and structured data.
-    static let dataExtensions: Set<String> = ["csv", "tsv", "json", "xlsx", "plist"]
+    static let dataExtensions: Set<String> = ["csv", "tsv", "json", "jsonl", "ndjson", "xlsx", "plist", "vcf"]
 
     /// Office files that need LibreOffice.
     static let officeExtensions: Set<String> = ["xls", "ods", "numbers", "ppt", "pptx", "odp", "key", "pages"]

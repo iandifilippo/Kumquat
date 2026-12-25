@@ -25,6 +25,8 @@ public struct ConversionOptions: Sendable, Equatable {
     public var pdfCompression: PDFCompression = .balanced
     /// Use LibreOffice (when installed) for Word → PDF, which keeps complex layouts.
     public var preferLibreOffice: Bool = true
+    /// The largest file Fit Size may make, in bytes.
+    public var targetBytes: Int64 = 10_000_000
 
     public enum PDFCompression: String, Sendable, Codable, CaseIterable {
         /// Recompresses images; text stays selectable.
@@ -48,6 +50,8 @@ public struct OutputPlanner: Sendable {
     public var location: OutputLocation
     /// Words appended to file names for tools, e.g. "Compressed" → "Photo Compressed.jpg".
     public var suffix: @Sendable (ToolID) -> String
+    /// Names handed out during the current run, so files converted side by side never share one.
+    var reservations = NameReservations()
 
     public init(location: OutputLocation = .nextToOriginal, suffix: @escaping @Sendable (ToolID) -> String = OutputPlanner.englishSuffix) {
         self.location = location
@@ -70,12 +74,12 @@ public struct OutputPlanner: Sendable {
         var name = baseName ?? Self.stem(source)
         if let tool { name += " " + suffix(tool) }
         if let extra { name += " " + extra }
-        return Self.unique(try directory(for: source).appendingPathComponent(name, isDirectory: false).appendingPathExtension(ext))
+        return reservations.claim(try directory(for: source).appendingPathComponent(name, isDirectory: false).appendingPathExtension(ext))
     }
 
     /// A free folder URL like "Photos", "Photos 2", ...
     public func folder(for source: URL, name: String) throws -> URL {
-        Self.unique(try directory(for: source).appendingPathComponent(name, isDirectory: true))
+        reservations.claim(try directory(for: source).appendingPathComponent(name, isDirectory: true))
     }
 
     /// The file's name without extension; archives lose all of theirs ("a.tar.gz" → "a"), folders keep their name.
@@ -86,8 +90,11 @@ public struct OutputPlanner: Sendable {
     }
 
     public static func unique(_ url: URL) -> URL {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: url.path) else { return url }
+        unique(url) { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static func unique(_ url: URL, isTaken: (URL) -> Bool) -> URL {
+        guard isTaken(url) else { return url }
         // "tar.gz" counts as one extension.
         var ext = url.pathExtension
         var base = url.deletingPathExtension().lastPathComponent
@@ -97,14 +104,14 @@ public struct OutputPlanner: Sendable {
         while true {
             var candidate = dir.appendingPathComponent("\(base) \(n)", isDirectory: url.hasDirectoryPath)
             if !ext.isEmpty { candidate = candidate.appendingPathExtension(ext) }
-            if !fm.fileExists(atPath: candidate.path) { return candidate }
+            if !isTaken(candidate) { return candidate }
             n += 1
         }
     }
 
     public static let englishSuffix: @Sendable (ToolID) -> String = { tool in
         switch tool {
-        case .compress, .compressPDF, .compressVideo: return "Compressed"
+        case .compress, .compressPDF, .compressVideo, .fitSize, .fitVideo: return "Compressed"
         case .resize: return "Resized"
         case .crop: return "Cropped"
         case .addBackground: return "With Background"
@@ -117,6 +124,10 @@ public struct OutputPlanner: Sendable {
         case .merge: return "Merged"
         case .split: return "Page"
         case .protect: return "Protected"
+        case .unlock: return "Unlocked"
+        case .pages: return "Pages"
+        case .watermark: return "Watermarked"
+        case .numberPages: return "Numbered"
         case .mute: return "Muted"
         case .longImage: return "Long"
         case .frames: return "Frames"
@@ -136,6 +147,10 @@ public enum ToolParameters: Sendable {
     case scale(Double)
     case background(BackgroundStyle)
     case password(String)
+    /// Pages to keep, as people write them: "1-3, 5, 8-".
+    case pages(String)
+    /// Words drawn across every page.
+    case watermark(String)
 }
 
 /// What happened, so the app can show "2.4 MB → 610 KB · 75% smaller".
@@ -145,6 +160,13 @@ public struct ActionOutcome: Sendable {
     public var outputBytes: Int64
     /// Extra facts such as "4032×3024 → 2016×1512".
     public var detail: String?
+    /// Files that couldn't be processed; the rest of the batch still finished.
+    public var failures: [Failure] = []
+
+    public struct Failure: Sendable {
+        public var file: URL
+        public var error: Error
+    }
 
     public init(outputs: [URL], inputBytes: Int64, outputBytes: Int64, detail: String? = nil) {
         self.outputs = outputs
@@ -167,6 +189,13 @@ public enum KumquatError: LocalizedError {
     case toolFailed(String, String)
     case badData(String)
     case cancelled
+    /// A PDF that needs its password before anything can be done with it.
+    case locked(URL)
+    case wrongPassword
+    /// Fit Size: the file is already under the chosen size.
+    case alreadyFits
+    /// Fit Size: even the lowest quality is too big.
+    case cannotFit
 
     public var errorDescription: String? {
         switch self {
@@ -180,7 +209,44 @@ public enum KumquatError: LocalizedError {
         case .toolFailed(let tool, let message): return "\(tool) failed: \(message)"
         case .badData(let why): return why
         case .cancelled: return "Cancelled."
+        case .locked(let url): return "\(url.lastPathComponent) is locked with a password. Unlock it first."
+        case .wrongPassword: return "That password doesn't open this PDF."
+        case .alreadyFits: return "It's already under the size you chose."
+        case .cannotFit: return "It can't get that small and still look like anything."
         }
+    }
+}
+
+/// Hands out free file names and remembers them, because a file being written may not exist on disk yet.
+/// Each file in a batch gets a `child` that also records its own names, so a failure can be cleaned up.
+final class NameReservations: @unchecked Sendable {
+    private let lock = NSLock()
+    private var taken: Set<String> = []
+    private let parent: NameReservations?
+    private(set) var claimed: [URL] = []
+
+    init(parent: NameReservations? = nil) { self.parent = parent }
+
+    func child() -> NameReservations { NameReservations(parent: self) }
+
+    func claim(_ url: URL) -> URL {
+        let free = (parent ?? self).pick(url)
+        lock.lock(); claimed.append(free); lock.unlock()
+        return free
+    }
+
+    private func pick(_ url: URL) -> URL {
+        lock.lock(); defer { lock.unlock() }
+        // Case-insensitive, like the default Mac file system.
+        let free = OutputPlanner.unique(url) { taken.contains($0.path.lowercased()) || FileManager.default.fileExists(atPath: $0.path) }
+        taken.insert(free.path.lowercased())
+        return free
+    }
+
+    /// Deletes half-written results. Every claimed name was free, so nothing of the user's is touched.
+    func discard() {
+        lock.lock(); let urls = claimed; claimed = []; lock.unlock()
+        for url in urls { try? FileManager.default.removeItem(at: url) }
     }
 }
 

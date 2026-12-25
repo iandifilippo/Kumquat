@@ -16,48 +16,120 @@ public struct Engine: Sendable {
     /// - Parameter progress: called with (finished, total) after each file.
     public func run(_ action: KQAction, on urls: [URL], parameters: ToolParameters = .none,
                     progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> ActionOutcome {
+        guard !urls.isEmpty else { throw KumquatError.badData("No files were given.") }
+        var batch = self
+        batch.planner.reservations = NameReservations()
+        do {
+            return try await batch.runBatch(action, on: urls, parameters: parameters, progress: progress)
+        } catch {
+            if Task.isCancelled { throw KumquatError.cancelled }
+            throw error
+        }
+    }
+
+    /// Runs `work` with its own record of output names and removes anything half-written if it fails.
+    private func cleaningUp<T>(_ work: (Engine) async throws -> T) async throws -> T {
+        var one = self
+        one.planner.reservations = planner.reservations.child()
+        do { return try await work(one) } catch {
+            one.planner.reservations.discard()
+            throw error
+        }
+    }
+
+    /// How many files to work on at once. Video, OCR and page layout already use the whole machine
+    /// (or the main thread), so only light, independent work runs side by side.
+    static func concurrency(for action: KQAction, kinds: Set<FileKind>) -> Int {
+        switch action {
+        case .tool(.removeBackground), .tool(.extractText): return 1
+        default: break
+        }
+        guard kinds.isSubset(of: [.image, .audio, .subtitle]) else { return 1 }
+        return min(4, max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
+    }
+
+    private func runBatch(_ action: KQAction, on urls: [URL], parameters: ToolParameters,
+                          progress: @escaping @Sendable (Int, Int) -> Void) async throws -> ActionOutcome {
         let inputBytes = urls.reduce(0) { $0 + $1.fileSize }
-        var outputs: [URL] = []
-        var detail: String?
 
         // Group actions that turn many files into one.
         if case .tool(.merge) = action {
-            let out = try planner.url(for: urls[0], tool: .merge, ext: "pdf")
-            try PDFs.merge(urls, into: out)
+            let out = try await cleaningUp { me in
+                let out = try me.planner.url(for: urls[0], tool: .merge, ext: "pdf")
+                try PDFs.merge(urls, into: out)
+                return out
+            }
             progress(1, 1)
             return outcome([out], inputBytes)
         }
         if case .convert(.pdf) = action, urls.count > 1, options.combineImagesIntoPDF,
            Set(urls.map(FileKind.of)).isSubset(of: [.image, .pdf]) {
-            let out = try planner.url(for: urls[0], tool: urls.allSatisfy { FileKind.of($0) == .pdf } ? .merge : nil, ext: "pdf")
-            try PDFs.merge(urls, into: out)
+            let out = try await cleaningUp { me in
+                let out = try me.planner.url(for: urls[0], tool: urls.allSatisfy { FileKind.of($0) == .pdf } ? .merge : nil, ext: "pdf")
+                try PDFs.merge(urls, into: out)
+                return out
+            }
             progress(1, 1)
             return outcome([out], inputBytes)
         }
 
         if case .tool(.zip) = action {
             let name = urls.count == 1 ? OutputPlanner.stem(urls[0]) : planner.suffix(.zip)
-            let out = try planner.url(for: urls[0], baseName: name, ext: "zip")
-            try await Archives.zip(urls, to: out)
+            let out = try await cleaningUp { me in
+                let out = try me.planner.url(for: urls[0], baseName: name, ext: "zip")
+                try await Archives.zip(urls, to: out)
+                return out
+            }
             progress(1, 1)
             return outcome([out], inputBytes)
         }
 
-        var skipped = 0
+        // One bad file never stops the others: failures are collected and reported at the end.
+        typealias One = Result<([URL], String?), Error>
+        var results: [Int: One] = [:]
+        let width = min(urls.count, Self.concurrency(for: action, kinds: Set(urls.map(FileKind.of))))
+        try await withThrowingTaskGroup(of: (Int, One).self) { group in
+            var next = 0
+            func startNext() {
+                guard next < urls.count else { return }
+                let i = next
+                next += 1
+                group.addTask {
+                    do {
+                        return (i, .success(try await self.cleaningUp { try await $0.runSingle(action, url: urls[i], parameters: parameters) }))
+                    } catch {
+                        return (i, .failure(error))
+                    }
+                }
+            }
+            for _ in 0..<width { startNext() }
+            while let (i, result) = try await group.next() {
+                try Task.checkCancellation()
+                results[i] = result
+                progress(results.count, urls.count)
+                startNext()
+            }
+        }
+
+        var outputs: [URL] = [], detail: String?, failures: [ActionOutcome.Failure] = [], unchanged: Error?
         for (i, url) in urls.enumerated() {
-            try Task.checkCancellation()
-            do {
-                let (made, info) = try await runSingle(action, url: url, parameters: parameters)
+            switch results[i] {
+            case .success(let (made, info)):
                 outputs += made
                 detail = info ?? detail
-            } catch KumquatError.notSmaller {
-                // One file that won't shrink shouldn't stop the others.
-                skipped += 1
+            case .failure(let error):
+                switch error {
+                // A file that won't shrink isn't a failure; there was just nothing to do.
+                case KumquatError.notSmaller, KumquatError.alreadyFits: unchanged = error
+                default: failures.append(.init(file: url, error: error))
+                }
+            case nil: break
             }
-            progress(i + 1, urls.count)
         }
-        if outputs.isEmpty, skipped > 0 { throw KumquatError.notSmaller }
-        return outcome(outputs, inputBytes, detail: urls.count == 1 ? detail : nil)
+        if outputs.isEmpty, let error = failures.first?.error ?? unchanged { throw error }
+        var result = outcome(outputs, inputBytes, detail: urls.count == 1 ? detail : nil)
+        result.failures = failures
+        return result
     }
 
     private func outcome(_ outputs: [URL], _ inputBytes: Int64, detail: String? = nil) -> ActionOutcome {
@@ -87,7 +159,16 @@ public struct Engine: Sendable {
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("kumquat-\(UUID().uuidString).png")
             defer { try? FileManager.default.removeItem(at: temp) }
             try Images.write(try Images.load(url).image, to: temp, format: .png, quality: 1)
-            try await FFmpeg.convert(temp, to: target, format: .webp)
+            try await FFmpeg.webp(temp, to: target, quality: options.imageQuality)
+            return [target]
+
+        case (.image, .jxl) where !OutputFormat.writableImageFormats.contains(.jxl):
+            guard let cjxl = engines.cjxl else { throw KumquatError.needsEngine("JPEG XL") }
+            let target = try out()
+            let temp = FileManager.default.temporaryDirectory.appendingPathComponent("kumquat-\(UUID().uuidString).png")
+            defer { try? FileManager.default.removeItem(at: temp) }
+            try Images.write(try Images.load(url).image, to: temp, format: .png, quality: 1)
+            try await Engines.run(cjxl, ["--quiet", "-q", "\(Int(options.imageQuality * 100))", temp.path, target.path])
             return [target]
 
         case (.image, _):
@@ -153,6 +234,22 @@ public struct Engine: Sendable {
         case (.data, .plist) where ext == "json":
             let target = try out()
             try DataFiles.jsonToPlist(url, to: target)
+            return [target]
+
+        case (.data, .yaml) where ["json", "plist"].contains(ext):
+            // Straight from the parsed values, so nested data survives.
+            let target = try out()
+            try Data(DataFiles.yaml(try DataFiles.object(url)).utf8).write(to: target)
+            return [target]
+
+        case (.data, .jsonl) where ext == "json":
+            let target = try out()
+            try DataFiles.jsonLines(try DataFiles.object(url)).write(to: target)
+            return [target]
+
+        case (.data, .json) where ["jsonl", "ndjson"].contains(ext):
+            let target = try out()
+            try DataFiles.prettyJSON(try DataFiles.object(url)).write(to: target)
             return [target]
 
         case (.data, .json) where ext == "plist":
@@ -245,6 +342,15 @@ public struct Engine: Sendable {
             try Images.write(scaled, to: out, format: format, quality: options.compressQuality, properties: options.keepMetadata ? props : nil)
             try Self.keepOnlyIfSmaller(out, than: url)
             return ([out], scaled.width != image.width ? dimensions(image, scaled) : nil)
+
+        case .fitSize:
+            guard url.fileSize > options.targetBytes else { throw KumquatError.alreadyFits }
+            let (image, props) = try Images.load(url)
+            var format = sameFormat(url)
+            if ![.jpg, .heic, .avif].contains(format) { format = Images.hasAlpha(image) ? .heic : .jpg }
+            let out = try planner.url(for: url, tool: .fitSize, ext: format.fileExtension)
+            let made = try Images.writeFitting(image, to: out, format: format, maxBytes: options.targetBytes, properties: options.keepMetadata ? props : nil)
+            return ([out], made.width != image.width ? dimensions(image, made) : nil)
 
         case .resize, .crop, .rotate, .flip, .grayscale, .addBackground, .removeBackground:
             let (image, props) = try Images.load(url)
@@ -345,6 +451,29 @@ public struct Engine: Sendable {
             try PDFs.protect(url, password: pw, to: out)
             return ([out], nil)
 
+        case .unlock:
+            guard case .password(let pw) = parameters else { throw KumquatError.cancelled }
+            let out = try planner.url(for: url, tool: .unlock, ext: "pdf")
+            try PDFs.unlock(url, password: pw, to: out)
+            return ([out], nil)
+
+        case .pages:
+            guard case .pages(let spec) = parameters else { throw KumquatError.cancelled }
+            let out = try planner.url(for: url, tool: .pages, ext: "pdf")
+            let count = try PDFs.keepPages(url, spec: spec, to: out)
+            return ([out], "\(count)")
+
+        case .watermark:
+            guard case .watermark(let text) = parameters, !text.isEmpty else { throw KumquatError.cancelled }
+            let out = try planner.url(for: url, tool: .watermark, ext: "pdf")
+            try PDFs.watermark(url, text: text, to: out)
+            return ([out], nil)
+
+        case .numberPages:
+            let out = try planner.url(for: url, tool: .numberPages, ext: "pdf")
+            try PDFs.numberPages(url, to: out)
+            return ([out], nil)
+
         case .split:
             let doc = try PDFs.open(url)
             var outs: [URL] = []
@@ -366,6 +495,12 @@ public struct Engine: Sendable {
                 try await FFmpeg.compress(url, to: out)
             }
             try Self.keepOnlyIfSmaller(out, than: url)
+            return ([out], nil)
+
+        case .fitVideo:
+            guard url.fileSize > options.targetBytes else { throw KumquatError.alreadyFits }
+            let out = try planner.url(for: url, tool: .fitVideo, ext: "mp4")
+            try await FFmpeg.fit(url, to: out, maxBytes: options.targetBytes)
             return ([out], nil)
 
         case .mute:
